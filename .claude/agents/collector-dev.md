@@ -14,7 +14,16 @@ model: sonnet
 - `internal/collector/redis` (`go-redis` 기반 상태, 메모리, 슬로우로그, TTL 미설정 키 샘플링)
 - `internal/collector/docker` (Docker Go SDK + socket proxy 경유 컨테이너 리소스·상태)
 - `internal/collector/log` (로그 파일 tail, 로테이션 대응, 에러 패턴/빈도 추출)
+- `internal/collector/change` (설정의 감시 파일 mtime/size 변경 감지, 배포 마커 파일 tail)
 - 수집 스케줄러의 대상별 타임아웃, 계층적 수집 주기, goroutine 격리
+
+## 변경 이벤트(`ChangeEvent`) 감지
+각 수집기는 직전 수집 결과와 비교해 변화가 있을 때만 `CollectResult.Changes`에 이벤트를 담는다(매 주기 중복 기록 금지, 직전 값은 수집기 인스턴스 필드에 보관).
+- **docker**: 컨테이너 `RestartCount`·`StartedAt` 변화 → `container_restart`, 이미지 ID/태그 변화 → `image_change`(이전/새 태그). 기존 GET-only 조회(`inspect`) 결과를 재사용하고 추가 API 호출을 늘리지 않는다.
+- **uptime 리셋 → `process_restart`**: host 부팅 시각, MySQL `SHOW GLOBAL STATUS`의 `Uptime`, Redis `INFO server`의 `uptime_in_seconds`, Actuator `process.uptime`/`process.start.time`이 이전보다 작아지면 기록한다. 이미 수집하는 값만 사용한다.
+- **설정 파일 mtime → `config_change`**: 설정에 명시된 경로만 `stat`한다(mtime·size). 파일 **내용은 읽지 않는다**(시크릿 유출 방지). 경로가 없거나 권한이 없으면 경고 후 다음 주기에 재시도한다.
+- **배포 마커 → `deploy`**: `tersewatch deploy-mark`가 추가한 JSON 줄(`ts`, `target`, `version`, `commit`)을 tail한다. 로테이션·잘린 줄·잘못된 JSON에 견고하게 대응하고 줄 길이·필드 길이 상한을 둔다.
+- TerseWatch 자체 재시작 직후 첫 수집은 비교 대상이 없으므로 이벤트를 만들지 않는다(직전 값을 SQLite에서 복원하지 않는 한 오탐 방지).
 
 ## 절대 지켜야 할 안전 규칙
 - **감시 대상 무해 원칙**: 어떤 수집기도 대상 서비스에 쓰기·변경·과부하를 유발해서는 안 된다.

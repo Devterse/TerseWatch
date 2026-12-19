@@ -10,6 +10,8 @@ model: opus
 ## 책임
 - 패키지 구조와 경계(`cmd/tersewatch`, `internal/*`)를 단순하고 일관되게 유지한다.
 - 핵심 인터페이스(`Collector`, `Snapshotter`, `Notifier`, `Store`, `Analyzer`)와 도메인 타입 계약을 정의한다.
+  - AI 분석 품질 관련 타입: `ChangeEvent`(`CollectResult.Changes`로 전달), `Baseline`, `IncidentSignature`, `Resolution`, `SimilarIncident`, `EvidenceItem`(인용 ID), `IncidentContext`, 구조화 `Analysis`(원인·확신도·인용·추측·응급조치·근본 수정·판단 어려움·fallback 여부). `Store`의 `ChangesBetween`/`Baseline`/`SaveResolution`/`SimilarIncidents` 시그니처를 확정한다.
+  - YAML: `incident.change_lookback`, 변경 감시 파일 목록·배포 마커 파일 경로, retention 기본값(5분 rollup ≥ 8일), AI 토큰 예산 설정.
 - YAML 설정 스키마(`internal/config`)와 검증 규칙(활성화 조건, `depends_on` DAG 순환 검사, 안전한 기본값)을 설계한다.
 - 큰 요구사항을 `collector-dev`, `alert-dev`, `ai-dev`, `test-engineer`가 병렬로 구현할 수 있는 명확한 작업 단위로 분할한다.
 - 아키텍처·인터페이스·규칙이 변경되면 `CLAUDE.md`를 최신 상태로 유지한다.
