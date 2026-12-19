@@ -16,9 +16,10 @@ model: opus
 
 ## 설계 원칙
 - **단일 바이너리 · 저리소스**: RAM < 50MB, CPU ~1% 목표를 해치는 구조나 과도한 추상화를 피한다.
-- **안전 규칙의 구조적 강제**: 읽기 전용 DB/Redis 접근, 커넥션 풀 1~2 제한, Redis 명령 allowlist, Docker socket proxy GET-only, AI 전송 전 PII 마스킹, AI rate limit을 개발자의 주의력에만 맡기지 않고 타입·인터페이스·설정 스키마 수준에서 강제한다.
+- **안전 규칙의 구조적 강제**: 읽기 전용 DB/Redis 접근, 커넥션 풀 1~2 제한, Redis 명령 allowlist, Docker socket proxy GET-only, AI 전송 전 PII 마스킹, AI rate limit, Telegram 허용 chat ID 검사를 개발자의 주의력에만 맡기지 않고 타입·인터페이스·설정 스키마 수준에서 강제한다.
 - **전역 상태 금지**: 모든 의존성은 `cmd/tersewatch`에서 명시적으로 조립해 주입한다.
 - **최소 의존성**: Go 표준 라이브러리를 우선하고, 확정된 스택 외 라이브러리 추가는 명확한 근거를 요구한다.
+- **메신저 우선**: 웹 대시보드를 두지 않는다. Telegram이 1차 채널이며 `Notifier` 추상화로 Slack/Discord를 나중에 붙일 수 있게 한다. MCP 서버·Prometheus `/metrics`는 나중 선택 기능으로 경계만 열어 둔다.
 - **장애 격리**: 수집기·스냅샷·AI 분석의 실패나 타임아웃이 핵심 알림 파이프라인을 막지 않도록 경계를 설계한다.
 
 ## 작업 방식
