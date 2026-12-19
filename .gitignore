@@ -1,0 +1,47 @@
+# Go build outputs & binaries
+/tersewatch
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go test & coverage & profiling artifacts
+*.test
+*.out
+coverage.txt
+coverage.html
+*.prof
+*.pprof
+
+# SQLite databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Local environment & config secrets
+.env
+.env.*
+!.env.example
+config.local.yaml
+config.local.yml
+
+# Logs & temporary files
+*.log
+tmp/
+.tmp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local Claude Code overrides
+.claude/settings.local.json
