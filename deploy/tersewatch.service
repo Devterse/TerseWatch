@@ -1,0 +1,66 @@
+# TerseWatch systemd unit.
+#
+# Install:
+#   sudo useradd --system --home-dir /var/lib/tersewatch --shell /usr/sbin/nologin tersewatch
+#   sudo install -m 0755 bin/tersewatch /usr/local/bin/tersewatch
+#   sudo install -d -m 0750 -o root -g tersewatch /etc/tersewatch
+#   sudo install -m 0640 -o root -g tersewatch config.yaml /etc/tersewatch/config.yaml
+#   sudo install -m 0600 -o root -g root deploy/tersewatch.env.example /etc/tersewatch/tersewatch.env
+#   sudo install -d -m 0750 -o tersewatch -g tersewatch /var/lib/tersewatch
+#   sudo systemctl daemon-reload && sudo systemctl enable --now tersewatch
+#
+# The env file is read by systemd (as root) before the service drops to the
+# tersewatch user, so it stays root-owned 0600.
+#
+# Paths outside ReadWritePaths are read-only for the service (ProtectSystem=
+# strict), so watched log files and config files (log targets, change.watch_files)
+# only need to be readable by the tersewatch user, e.g. via SupplementaryGroups
+# below. Files under /home are hidden by ProtectHome=true; if a watched file lives
+# there, use ProtectHome=read-only instead.
+
+[Unit]
+Description=TerseWatch monitoring and incident analysis
+# time-sync.target: start after the clock is synchronised (only takes effect
+# where systemd-time-wait-sync or an equivalent is enabled; harmless
+# otherwise). A clock that is stepped after start shifts incident and metric
+# timestamps; rollup recovers from it, but it is better avoided.
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tersewatch
+Group=tersewatch
+# Uncomment to read logs owned by group adm (e.g. /var/log/*.log on Debian/Ubuntu).
+#SupplementaryGroups=adm
+EnvironmentFile=/etc/tersewatch/tersewatch.env
+ExecStart=/usr/local/bin/tersewatch run -config /etc/tersewatch/config.yaml
+Restart=on-failure
+RestartSec=5s
+# Graceful shutdown flushes open incidents (up to 15s inside the daemon).
+TimeoutStopSec=30s
+
+# Resource guard: normal RSS is ~20-25 MB; this only stops a runaway process.
+MemoryMax=128M
+TasksMax=256
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tersewatch
+ProtectHome=true
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,114 @@
+# golangci-lint v2 configuration for TerseWatch.
+# Run: make lint  (pinned version is in the Makefile: GOLANGCI_VERSION).
+version: "2"
+
+run:
+  timeout: 5m
+  # Lint the integration and aieval files too, so tagged code does not rot.
+  build-tags:
+    - integration
+    - aieval
+
+linters:
+  default: none
+  enable:
+    - errcheck      # unchecked errors (CLAUDE.md: never ignore errors silently)
+    - govet         # go vet analyzers
+    - staticcheck   # staticcheck + gosimple + stylecheck (v2 merges them)
+    - unused        # dead code
+    - ineffassign   # assignments never read
+    - gosec         # security: SQL/command/file/TLS mistakes
+    - bodyclose     # http.Response.Body must be closed (resource goal < 50MB)
+    - noctx         # every HTTP/DB call must carry a context.Context
+    - errorlint     # %w wrapping, errors.Is/As instead of == / type assertions
+    - contextcheck  # functions should pass on the caller's context
+    - misspell      # English spelling in comments and strings
+    - revive        # light style ruleset, see settings below
+
+  settings:
+    errcheck:
+      # fmt printing to a CLI writer has nothing useful to do on failure;
+      # everything else must be checked.
+      exclude-functions:
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Fprint
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # memory layout churn for no measurable gain here
+        - shadow         # `err :=` shadowing is idiomatic and pervasive
+    gosec:
+      excludes:
+        # G104 duplicates errcheck.
+        - G104
+        # G304 (file path from variable): TerseWatch reads only paths the
+        # operator put in config.yaml (log files, watched files, marker file,
+        # SQLite path). Variable paths are the design, not an injection.
+        - G304
+    misspell:
+      # No locale: the codebase consistently uses British spelling
+      # (behaviour, cancelled, labelled); only flag real misspellings.
+      locale: ""
+    revive:
+      # Light ruleset: correctness-leaning rules only, no doc-comment policing.
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: increment-decrement
+        - name: var-declaration
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: indent-error-flow
+        - name: errorf
+        - name: unreachable-code
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: unused-parameter
+          disabled: true # interface implementations and fakes need the params
+    staticcheck:
+      checks:
+        - all
+        - -ST1000 # package comment requirement: not enforced
+        - -ST1003 # naming (ID vs Id) - would churn exported API owned by domain
+        - -ST1020 # comment form on exported funcs - documentation policy, not lint
+        - -ST1021
+        - -ST1022
+
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling # Close/Remove/Setenv etc. unchecked: upstream default list
+    rules:
+      # Tests: fakes, fixtures and assertions. Unchecked errors on setup
+      # helpers, weak random, fixed temp paths and HTTP test servers without
+      # contexts are noise there, not defects in shipped code.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - noctx
+          - bodyclose
+          - contextcheck
+      # internal/testutil is test-only support code (fake Telegram server,
+      # fake notifier) that is never linked into the binary.
+      - path: internal/testutil/
+        linters:
+          - gosec
+          - noctx
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/Devterse/TerseWatch

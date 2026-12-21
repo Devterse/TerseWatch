@@ -1,0 +1,158 @@
+# TerseWatch example configuration.
+# Secrets are NEVER written here: only the names of environment variables.
+#   TERSEWATCH_TELEGRAM_TOKEN  (required)  Telegram bot token
+#   ANTHROPIC_API_KEY          (optional)  enables AI root-cause analysis
+#   MAIN_DB_DSN, CACHE_REDIS_PASSWORD, HEALTHCHECK_URL (per targets below)
+# Every *_env named below must be set, except heartbeat.url_env (unset = no
+# heartbeat, with a warning) and ai.api_key_env (unset = AI off).
+#   tersewatch check-config -config config.yaml   # all config/env problems at once, no network
+#   tersewatch check -config config.yaml -send-test   # real connections: targets, rule metrics, Telegram, AI key/model, storage
+
+data_dir: /var/lib/tersewatch
+
+intervals:
+  liveness: 10s
+  metrics: 15s
+  heavy: 5m
+  timeout: 5s
+
+retention:
+  raw: 48h
+  rollup_5m: 15d
+  rollup_1h: 90d
+  changes: 30d
+  evidence_blobs: 90d
+
+incident:
+  change_lookback: 6h
+  metric_window: 10m
+  similar_limit: 3
+  remind_every: 2h       # re-notify an incident still open after each 2h (0 or omit = off; min 10m)
+
+telegram:
+  token_env: TERSEWATCH_TELEGRAM_TOKEN
+  chat_ids: [-1001234567890]   # at least one; `check -send-test` sends a test message to each
+  # allowed_chat_ids defaults to chat_ids
+  # allowed_user_ids: [123456789]  # optional: only these users may run bot commands (empty = any member of an allowed chat)
+  # api_base: https://api.telegram.org  # default; change only for a test server or a Bot API proxy
+
+ai:
+  api_key_env: ANTHROPIC_API_KEY   # unset = AI off; when set, key+model are checked once at startup (Error log on 401/403/404)
+  # model: claude-sonnet-5-5         # default
+  input_token_budget: 8000
+  output_token_budget: 1024
+  rate_per_hour: 20
+  max_concurrent: 1
+  delay: 20s
+
+report:
+  enabled: true
+  at: "08:30"
+  timezone: Asia/Seoul
+
+heartbeat:
+  url_env: HEALTHCHECK_URL   # unset variable = heartbeat off (warned at startup and by check-config)
+  interval: 1m
+  fail_after: 3          # after 3 consecutive Telegram-send/storage-write failures, report failure (<url>/fail)
+
+change:
+  deploy_marker_file: /var/lib/tersewatch/deploy-markers.jsonl
+  watch_files:
+    - target: terselog
+      path: /etc/terselog/application.yml
+
+targets:
+  - name: host
+    type: host
+    host:
+      disk_paths: ["/", "/var"]
+
+  - name: main-db
+    type: mysql
+    mysql:
+      dsn_env: MAIN_DB_DSN # read-only account
+      max_conns: 2 # one connection reserved for liveness
+
+  - name: cache
+    type: redis
+    redis:
+      addr: 127.0.0.1:6379
+      password_env: CACHE_REDIS_PASSWORD
+      max_conns: 2 # one connection reserved for liveness
+      scan_sample: 100
+
+  - name: terselog
+    type: http
+    depends_on: [main-db, cache]
+    http:
+      url: http://127.0.0.1:8080/actuator/health
+      actuator_base: http://127.0.0.1:8080/actuator
+
+  - name: containers
+    type: docker
+    docker:
+      host: tcp://127.0.0.1:2375 # GET-only docker-socket-proxy
+      containers: [terselog-app]
+      target_map: # unmapped containers are attributed to this docker target ("containers")
+        terselog-app: terselog
+
+  - name: terselog-log
+    type: log
+    depends_on: [terselog]
+    log:
+      path: /var/log/terselog/app.log
+
+rules:
+  - name: target_down
+    target: "*"
+    metric: up
+    op: "=="
+    value: 0
+    for: 30s
+  - name: disk_almost_full
+    target: host
+    metric: disk.used_percent
+    op: ">"
+    value: 90
+    for: 5m
+  - name: db_connections_high
+    target: main-db
+    metric: mysql.connections_usage_percent
+    op: ">"
+    value: 85
+    for: 2m
+  - name: redis_memory_high
+    target: cache
+    metric: redis.memory_usage_percent
+    op: ">"
+    value: 90
+    for: 2m
+  # log.errors = matching error lines in the last minute (60s sliding window,
+  # independent of the poll interval); log.errors_poll = lines in one poll.
+  - name: app_errors # errors in the last minute > 10, sustained for 1m
+    target: terselog-log
+    metric: log.errors
+    op: ">"
+    value: 10
+    for: 1m
+    severity: warning
+  # http.tls_cert_days_left = days until the earliest-expiring certificate
+  # served by an https url/actuator_base (negative once expired), one series
+  # per hostname (label host). Fires as soon as it drops under 14 days.
+  - name: tls_cert_expiring
+    target: "*"
+    metric: http.tls_cert_days_left
+    op: "<"
+    value: 14
+    for: 0s
+    severity: warning
+  # kind: trend rules never fire incidents: they feed the morning report and a
+  # real-time early warning (checked every 15m on the last 6h, sent once per
+  # 6h per rule+target) when the forecast reaches value within `within`.
+  - name: disk_trend
+    target: host
+    metric: disk.used_percent
+    op: ">"
+    value: 100
+    kind: trend
+    within: 24h # warn when 100% is forecast within this horizon (default 24h)

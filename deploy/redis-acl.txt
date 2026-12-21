@@ -1,0 +1,32 @@
+# TerseWatch read-only Redis ACL user.
+#
+# The command list is exactly the client-side allowlist in
+# internal/collector/redis/guard.go (checkAllowed), which is exactly what the
+# collector sends. Every command TerseWatch sends is checked there first; this
+# ACL is the server-side second line. (Unit test TestShippedACLMatchesAllowlist
+# keeps the two in step; the integration test runs this exact line.)
+#
+#   ping, info, slowlog|get, slowlog|len, scan, pttl : read-only status and sampling
+#   select, hello, auth           : connection handshake (select only matters for db != 0)
+#
+# Deliberately NOT granted:
+#   config|get  Never sent (maxmemory comes from INFO memory), and Redis ACLs
+#               cannot restrict CONFIG GET by parameter (it would expose
+#               requirepass/masterauth).
+#   dbsize, ttl, type, memory|usage  read-only, but never sent (key counts come
+#               from INFO keyspace): not granted, least privilege.
+#   slowlog|reset, client|*, keys, and every write command (-@all).
+#
+# Replace CHANGE_ME (same value as CACHE_REDIS_PASSWORD), run with redis-cli as
+# an admin user, then persist it (ACL SAVE with an aclfile, or CONFIG REWRITE).
+
+# Redis 7.0+ (%R~* = read-only key permission, needed by PTTL on sampled keys):
+ACL SETUSER tersewatch reset on >CHANGE_ME resetchannels %R~* -@all +ping +info +slowlog|get +slowlog|len +scan +pttl +select +hello +auth
+
+# Redis 6.x (no %R; write commands are still denied by -@all):
+# ACL SETUSER tersewatch reset on >CHANGE_ME resetchannels ~* -@all +ping +info +slowlog|get +slowlog|len +scan +pttl +select +hello +auth
+
+# Check:
+#   redis-cli --user tersewatch --pass CHANGE_ME INFO server     -> ok
+#   redis-cli --user tersewatch --pass CHANGE_ME SET k v         -> NOPERM
+# config.yaml:  redis: { username_env: CACHE_REDIS_USERNAME, password_env: CACHE_REDIS_PASSWORD }

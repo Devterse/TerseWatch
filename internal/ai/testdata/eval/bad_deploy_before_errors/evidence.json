@@ -1,0 +1,237 @@
+{
+  "incident": {
+    "id": 105,
+    "signature": {
+      "root_cause": "terselog",
+      "rule": "http_5xx",
+      "signal": "threshold"
+    },
+    "root_cause": "terselog",
+    "impacted": [
+      "terselog-log"
+    ],
+    "severity": "critical",
+    "status": "open",
+    "summary": "root cause: terselog / impact: terselog-log",
+    "started_at": "2026-11-20T08:57:00Z",
+    "alerts": [
+      {
+        "state": "firing",
+        "rule": "http_5xx",
+        "target": "terselog",
+        "signal": "threshold",
+        "metric": "http.status",
+        "value": 500,
+        "threshold": 500,
+        "op": ">=",
+        "severity": "critical",
+        "since": "2026-11-20T08:57:00Z",
+        "at": "2026-11-20T09:00:00Z",
+        "message": "http.status 500 >= 500 (2m)"
+      },
+      {
+        "state": "firing",
+        "rule": "app_errors",
+        "target": "terselog-log",
+        "signal": "threshold",
+        "metric": "log.errors",
+        "value": 1204,
+        "threshold": 10,
+        "op": ">",
+        "severity": "critical",
+        "since": "2026-11-20T08:57:00Z",
+        "at": "2026-11-20T09:00:00Z",
+        "message": "log.errors 1204 > 10 (1m)"
+      }
+    ]
+  },
+  "topology": [
+    {
+      "from": "terselog",
+      "to": "main-db"
+    },
+    {
+      "from": "terselog",
+      "to": "cache"
+    },
+    {
+      "from": "terselog-log",
+      "to": "terselog"
+    }
+  ],
+  "changes": [
+    {
+      "target": "terselog",
+      "kind": "process_restart",
+      "at": "2026-11-20T08:52:45Z",
+      "detail": {
+        "new_uptime_secs": "14",
+        "old_uptime_secs": "1209412",
+        "what": "jvm_process"
+      }
+    },
+    {
+      "target": "terselog",
+      "kind": "image_change",
+      "at": "2026-11-20T08:52:31Z",
+      "detail": {
+        "container": "terselog-app",
+        "new_image": "registry.local/terselog:v1.4.2",
+        "new_image_id": "3f2a9c1d0e4b",
+        "old_image": "registry.local/terselog:v1.4.1",
+        "old_image_id": "9b1c2d3e4f50",
+        "started_at": "2026-11-20T08:52:31.118204Z"
+      }
+    },
+    {
+      "target": "terselog",
+      "kind": "deploy",
+      "at": "2026-11-20T08:52:00Z",
+      "detail": {
+        "commit": "abc123def4567",
+        "version": "v1.4.2"
+      }
+    }
+  ],
+  "baselines": [
+    {
+      "target": "terselog",
+      "metric": "http.status",
+      "current": 500,
+      "last_week": 200,
+      "rolling_24h": 200
+    },
+    {
+      "target": "terselog-log",
+      "metric": "log.errors",
+      "current": 1204,
+      "last_week": 1,
+      "rolling_24h": 2,
+      "unit": "count"
+    },
+    {
+      "target": "terselog",
+      "metric": "http.server.requests.p95_ms",
+      "current": 240,
+      "last_week": 190,
+      "rolling_24h": 210,
+      "unit": "ms"
+    },
+    {
+      "target": "terselog",
+      "metric": "http.latency_ms",
+      "current": 35,
+      "last_week": 28,
+      "rolling_24h": 30,
+      "unit": "ms"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "rule",
+      "target": "terselog",
+      "summary": "🔴 http_5xx: terselog http.status 500 >= 500 (3분 지속) — http.status 500 >= 500 (2m)",
+      "priority": 0
+    },
+    {
+      "id": "E2",
+      "kind": "rule",
+      "target": "terselog-log",
+      "summary": "🔴 app_errors: terselog-log log.errors 1204 > 10 (3분 지속) — log.errors 1204 > 10 (1m)",
+      "priority": 0
+    },
+    {
+      "id": "E3",
+      "kind": "topology",
+      "target": "terselog",
+      "summary": "root cause: terselog / impact: terselog-log; depends_on: terselog→main-db, terselog→cache, terselog-log→terselog",
+      "priority": 0
+    },
+    {
+      "id": "E4",
+      "kind": "change",
+      "target": "terselog",
+      "summary": "terselog 프로세스 재시작 (2026-11-20T08:52:45Z, 7m 전)",
+      "priority": 10
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "target": "terselog",
+      "summary": "terselog 이미지 v1.4.1→v1.4.2 (2026-11-20T08:52:31Z, 7m 전)",
+      "priority": 10
+    },
+    {
+      "id": "E6",
+      "kind": "change",
+      "target": "terselog",
+      "summary": "terselog 배포 v1.4.2 (abc123d) (2026-11-20T08:52:00Z, 8m 전)",
+      "priority": 10
+    },
+    {
+      "id": "E7",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.status 500, 평소 200 (지난주 같은 시각) · 24h 평균 200",
+      "priority": 20
+    },
+    {
+      "id": "E8",
+      "kind": "baseline",
+      "target": "terselog-log",
+      "summary": "terselog-log log.errors 1204, 평소 1 (지난주 같은 시각) · 24h 평균 2",
+      "priority": 20
+    },
+    {
+      "id": "E9",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.server.requests.p95_ms 240ms, 평소 190ms (지난주 같은 시각) · 24h 평균 210ms",
+      "priority": 20
+    },
+    {
+      "id": "E10",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.latency_ms 35ms, 평소 28ms (지난주 같은 시각) · 24h 평균 30ms",
+      "priority": 20
+    },
+    {
+      "id": "E11",
+      "kind": "metric",
+      "target": "terselog",
+      "summary": "terselog http.status 최근 10m: 200→500 (min 200 / avg 380 / max 500, n=60)",
+      "priority": 20
+    },
+    {
+      "id": "E12",
+      "kind": "metric",
+      "target": "terselog-log",
+      "summary": "terselog-log log.errors 최근 10m: 0→1204 (min 0 / avg 702 / max 1310, n=40)",
+      "priority": 20
+    },
+    {
+      "id": "E13",
+      "kind": "metric",
+      "target": "terselog",
+      "summary": "actuator health UP (db=UP, diskSpace=UP, ping=UP, redis=UP)",
+      "priority": 40
+    },
+    {
+      "id": "E14",
+      "kind": "log",
+      "target": "terselog-log",
+      "summary": "[x1204, last 2026-11-20T08:59:58Z] 2026-11-20 08:59:58.000 ERROR 1 --- [nio-8080-exec-3] o.a.c.c.C.[.[.[/].[dispatcherServlet] : Servlet.service() for servlet [dispatcherServlet] threw exception [Request processing failed: java.lang.NullPointerException: Cannot invoke \"com.terselog.coupon.Coupon.getRate()\" because \"coupon\" is null] w…",
+      "priority": 50
+    },
+    {
+      "id": "E15",
+      "kind": "log",
+      "target": "terselog-log",
+      "summary": "[50회, 최근 08:59:58] 2026-11-20 08:59:58.000 ERROR 1 --- [nio-8080-exec-3] o.a.c.c.C.[.[.[/].[dispatcherServlet] : Servlet.service() for servlet [dispatcherServlet] threw exception [Request processing failed: java.lang.NullPointerException: Cannot invoke \"com.terselog.coupon.Coupon.getRate()\" because \"coupon\" is null] with root cause",
+      "priority": 50
+    }
+  ],
+  "created_at": "2026-11-20T09:00:00Z"
+}

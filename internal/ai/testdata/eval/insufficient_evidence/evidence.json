@@ -1,0 +1,91 @@
+{
+  "incident": {
+    "id": 106,
+    "signature": {
+      "root_cause": "terselog",
+      "rule": "http_latency_p95",
+      "signal": "threshold"
+    },
+    "root_cause": "terselog",
+    "severity": "warning",
+    "status": "open",
+    "summary": "root cause: terselog",
+    "started_at": "2026-11-20T08:55:00Z",
+    "alerts": [
+      {
+        "state": "firing",
+        "rule": "http_latency_p95",
+        "target": "terselog",
+        "signal": "threshold",
+        "metric": "http.server.requests.p95_ms",
+        "value": 620,
+        "threshold": 500,
+        "op": ">",
+        "severity": "warning",
+        "since": "2026-11-20T08:55:00Z",
+        "at": "2026-11-20T09:00:00Z",
+        "message": "http.server.requests.p95_ms 620 > 500 (5m)"
+      }
+    ]
+  },
+  "topology": [
+    {
+      "from": "terselog",
+      "to": "main-db"
+    },
+    {
+      "from": "terselog",
+      "to": "cache"
+    },
+    {
+      "from": "terselog-log",
+      "to": "terselog"
+    }
+  ],
+  "baselines": [
+    {
+      "target": "terselog",
+      "metric": "http.server.requests.p95_ms",
+      "current": 620,
+      "unit": "ms"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "rule",
+      "target": "terselog",
+      "summary": "🟡 http_latency_p95: terselog http.server.requests.p95_ms 620 > 500 (5분 지속) — http.server.requests.p95_ms 620 > 500 (5m)",
+      "priority": 0
+    },
+    {
+      "id": "E2",
+      "kind": "topology",
+      "target": "terselog",
+      "summary": "root cause: terselog; depends_on: terselog→main-db, terselog→cache, terselog-log→terselog",
+      "priority": 0
+    },
+    {
+      "id": "E3",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.server.requests.p95_ms 620ms (비교 데이터 부족)",
+      "priority": 20
+    },
+    {
+      "id": "E4",
+      "kind": "metric",
+      "target": "terselog",
+      "summary": "terselog http.server.requests.p95_ms 최근 10m: 590→620 (min 540 / avg 600 / max 650, n=20)",
+      "priority": 20
+    },
+    {
+      "id": "E5",
+      "kind": "snapshot_error",
+      "target": "terselog",
+      "summary": "terselog 증거 스냅샷 실패: 시간 초과",
+      "priority": 60
+    }
+  ],
+  "created_at": "2026-11-20T09:00:00Z"
+}

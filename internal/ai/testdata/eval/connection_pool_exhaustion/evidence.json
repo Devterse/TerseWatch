@@ -1,0 +1,232 @@
+{
+  "incident": {
+    "id": 103,
+    "signature": {
+      "root_cause": "terselog",
+      "rule": "hikari_pending",
+      "signal": "threshold"
+    },
+    "root_cause": "terselog",
+    "impacted": [
+      "terselog-log"
+    ],
+    "severity": "critical",
+    "status": "open",
+    "summary": "root cause: terselog / impact: terselog-log",
+    "started_at": "2026-11-20T08:55:00Z",
+    "alerts": [
+      {
+        "state": "firing",
+        "rule": "hikari_pending",
+        "target": "terselog",
+        "signal": "threshold",
+        "metric": "hikaricp.connections.pending",
+        "value": 48,
+        "threshold": 5,
+        "op": ">",
+        "severity": "critical",
+        "since": "2026-11-20T08:55:00Z",
+        "at": "2026-11-20T09:00:00Z",
+        "message": "hikaricp.connections.pending 48 > 5 (5m)"
+      },
+      {
+        "state": "firing",
+        "rule": "app_errors",
+        "target": "terselog-log",
+        "signal": "threshold",
+        "metric": "log.errors",
+        "value": 512,
+        "threshold": 10,
+        "op": ">",
+        "severity": "warning",
+        "since": "2026-11-20T08:56:00Z",
+        "at": "2026-11-20T09:00:00Z",
+        "message": "log.errors 512 > 10 (1m)"
+      }
+    ]
+  },
+  "topology": [
+    {
+      "from": "terselog",
+      "to": "main-db"
+    },
+    {
+      "from": "terselog",
+      "to": "cache"
+    },
+    {
+      "from": "terselog-log",
+      "to": "terselog"
+    }
+  ],
+  "changes": [
+    {
+      "target": "terselog",
+      "kind": "config_change",
+      "at": "2026-11-20T06:50:00Z",
+      "detail": {
+        "new_mtime": "2026-11-20T06:50:00Z",
+        "new_size": "4232",
+        "old_mtime": "2026-11-12T02:11:09Z",
+        "old_size": "4210",
+        "path": "/etc/terselog/application.yml"
+      }
+    }
+  ],
+  "baselines": [
+    {
+      "target": "terselog",
+      "metric": "hikaricp.connections.pending",
+      "current": 48,
+      "last_week": 0,
+      "rolling_24h": 0.2
+    },
+    {
+      "target": "terselog-log",
+      "metric": "log.errors",
+      "current": 512,
+      "last_week": 1,
+      "rolling_24h": 2,
+      "unit": "count"
+    },
+    {
+      "target": "terselog",
+      "metric": "hikaricp.connections.active",
+      "current": 20,
+      "last_week": 6,
+      "rolling_24h": 7
+    },
+    {
+      "target": "terselog",
+      "metric": "http.server.requests.p95_ms",
+      "current": 9800,
+      "last_week": 190,
+      "rolling_24h": 220,
+      "unit": "ms"
+    },
+    {
+      "target": "terselog",
+      "metric": "http.server.requests.count",
+      "current": 1830,
+      "last_week": 1710,
+      "rolling_24h": 1650
+    }
+  ],
+  "similar": [
+    {
+      "incident_id": 31,
+      "started_at": "2026-08-14T12:00:00Z",
+      "duration": 1800000000000,
+      "resolution": "커넥션 풀 20→40, 슬로우 쿼리 인덱스 추가 요청 (report_daily)",
+      "match": "signature"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "rule",
+      "target": "terselog",
+      "summary": "🔴 hikari_pending: terselog hikaricp.connections.pending 48 > 5 (5분 지속) — hikaricp.connections.pending 48 > 5 (5m)",
+      "priority": 0
+    },
+    {
+      "id": "E2",
+      "kind": "rule",
+      "target": "terselog-log",
+      "summary": "🟡 app_errors: terselog-log log.errors 512 > 10 (4분 지속) — log.errors 512 > 10 (1m)",
+      "priority": 0
+    },
+    {
+      "id": "E3",
+      "kind": "topology",
+      "target": "terselog",
+      "summary": "root cause: terselog / impact: terselog-log; depends_on: terselog→main-db, terselog→cache, terselog-log→terselog",
+      "priority": 0
+    },
+    {
+      "id": "E4",
+      "kind": "change",
+      "target": "terselog",
+      "summary": "terselog 설정 파일 변경 /etc/terselog/application.yml (2026-11-20T06:50:00Z, 2h 전)",
+      "priority": 10
+    },
+    {
+      "id": "E5",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog hikaricp.connections.pending 48, 평소 0 (지난주 같은 시각) · 24h 평균 0.2",
+      "priority": 20
+    },
+    {
+      "id": "E6",
+      "kind": "baseline",
+      "target": "terselog-log",
+      "summary": "terselog-log log.errors 512, 평소 1 (지난주 같은 시각) · 24h 평균 2",
+      "priority": 20
+    },
+    {
+      "id": "E7",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog hikaricp.connections.active 20, 평소 6 (지난주 같은 시각) · 24h 평균 7",
+      "priority": 20
+    },
+    {
+      "id": "E8",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.server.requests.p95_ms 9.8s, 평소 190ms (지난주 같은 시각) · 24h 평균 220ms",
+      "priority": 20
+    },
+    {
+      "id": "E9",
+      "kind": "baseline",
+      "target": "terselog",
+      "summary": "terselog http.server.requests.count 1830, 평소 1710 (지난주 같은 시각) · 24h 평균 1650",
+      "priority": 20
+    },
+    {
+      "id": "E10",
+      "kind": "metric",
+      "target": "terselog",
+      "summary": "terselog hikaricp.connections.pending 최근 10m: 0→48 (min 0 / avg 29 / max 52, n=40)",
+      "priority": 20
+    },
+    {
+      "id": "E11",
+      "kind": "metric",
+      "target": "terselog-log",
+      "summary": "terselog-log log.errors 최근 10m: 0→512 (min 0 / avg 240 / max 540, n=40)",
+      "priority": 20
+    },
+    {
+      "id": "E12",
+      "kind": "similar_incident",
+      "target": "terselog",
+      "summary": "#31과 비슷함 · 지속 30m — 해결: 커넥션 풀 20→40, 슬로우 쿼리 인덱스 추가 요청 (report_daily) (2026-08-14 12:00)",
+      "priority": 30
+    },
+    {
+      "id": "E13",
+      "kind": "metric",
+      "target": "terselog",
+      "summary": "actuator health DOWN (db=DOWN, diskSpace=UP, ping=UP, redis=UP)",
+      "priority": 40
+    },
+    {
+      "id": "E14",
+      "kind": "log",
+      "target": "terselog-log",
+      "summary": "[x512, last 2026-11-20T08:59:57Z] 2026-11-20 08:59:57.000 ERROR 1 --- [nio-8080-exec-2] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms (total=20, active=20, idle=0, waiting=48)",
+      "priority": 50
+    },
+    {
+      "id": "E15",
+      "kind": "log",
+      "target": "terselog-log",
+      "summary": "[50회, 최근 08:59:57] 2026-11-20 08:59:57.000 ERROR 1 --- [nio-8080-exec-2] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms (total=20, active=20, idle=0, waiting=48)",
+      "priority": 50
+    }
+  ],
+  "created_at": "2026-11-20T09:00:00Z"
+}
