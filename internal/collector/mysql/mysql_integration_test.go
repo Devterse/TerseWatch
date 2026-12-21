@@ -173,17 +173,29 @@ func runIntegration(t *testing.T, image string, waitFor wait.Strategy) {
 	ro.Close()
 
 	// Hammer every tier concurrently, then count the account's connections.
+	// Like the scheduler, each tier's collector runs sequentially in its own
+	// goroutine (domain.Collector: never concurrently with itself); the tiers
+	// overlap each other and several concurrent Snapshot calls.
 	var hw sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for _, sc := range ts.Collectors {
 		hw.Add(1)
-		go func(i int) {
+		go func(c domain.Collector) {
 			defer hw.Done()
-			c := ts.Collectors[i%3].Collector
+			for range 3 {
+				cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				_, _ = c.Collect(cctx)
+				cancel()
+			}
+		}(sc.Collector)
+	}
+	for range 5 {
+		hw.Add(1)
+		go func() {
+			defer hw.Done()
 			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			_, _ = c.Collect(cctx)
 			_, _ = ts.Snapshotter.Snapshot(cctx)
-		}(i)
+		}()
 	}
 	hw.Wait()
 	var n int

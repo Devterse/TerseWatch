@@ -150,17 +150,30 @@ func TestIntegrationRedis(t *testing.T) {
 	}
 	raw.Close()
 
-	// Hammer all tiers concurrently and check the connection count.
+	// Hammer all tiers concurrently and check the connection count. Like the
+	// scheduler, each tier's collector runs sequentially in its own goroutine
+	// (domain.Collector: never concurrently with itself); the tiers overlap
+	// each other and several concurrent Snapshot calls.
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for _, sc := range ts.Collectors {
 		wg.Add(1)
-		go func(i int) {
+		go func(c domain.Collector) {
+			defer wg.Done()
+			for range 3 {
+				cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				_, _ = c.Collect(cctx)
+				cancel()
+			}
+		}(sc.Collector)
+	}
+	for range 5 {
+		wg.Add(1)
+		go func() {
 			defer wg.Done()
 			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			_, _ = ts.Collectors[i%3].Collector.Collect(cctx)
 			_, _ = ts.Snapshotter.Snapshot(cctx)
-		}(i)
+		}()
 	}
 	wg.Wait()
 	list, err := admin.ClientList(ctx).Result()
