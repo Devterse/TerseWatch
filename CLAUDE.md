@@ -141,6 +141,7 @@ docs/overview.html          # 구조 설명 페이지(사람용 개요, 코드�
 
 ## 빌드 · 테스트 · 린트
 > `Makefile`이 아래 명령을 감싼다: `make ci`(fmt-check·vet 3종·lint·test·build, `make build VERSION=v1.0.0`으로 버전 각인), `make test-integration`, `make ai-eval`, `make build`. 린트 설정은 `.golangci.yml`(v2)이며 golangci-lint가 없으면 `go run`으로 고정 버전을 실행한다.
+> GitHub Actions(`.github/workflows/ci.yml`)가 PR과 main push마다 `ci` job(fmt-check·vet·lint·`-race` 단위 테스트·빌드·바이너리 스모크)과 `integration` job(testcontainers 통합 테스트 + 장애 주입)을 병렬로 실행한다. `make ai-eval`은 비용 때문에 CI에서 실행하지 않는다.
 
 ```bash
 # 포맷팅

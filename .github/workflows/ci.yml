@@ -1,0 +1,104 @@
+# PR과 main push마다 정적 검사·단위 테스트·스모크(ci)와 실제 컨테이너 통합 테스트(integration)를 병렬로 실행한다.
+# 스모크·통합 테스트의 토큰·DSN·비밀번호는 이 실행에서만 쓰는 가짜 값이다(운영·로컬 비밀값과 무관).
+# 실제 Claude API를 호출하는 AI 정확도 평가(make ai-eval)는 비용이 들어 CI에서 실행하지 않는다.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # go.mod의 go 버전을 그대로 쓴다. 모듈·빌드 캐시는 go.sum 기준으로 재사용된다
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt 검사
+        run: make fmt-check
+
+      - name: go vet (기본·integration·aieval 태그)
+        run: make vet
+
+      # 러너에 golangci-lint가 없으므로 Makefile이 고정 버전을 go run으로 실행한다(로컬과 같은 버전)
+      - name: golangci-lint
+        run: make lint
+
+      - name: 단위 테스트(-race)
+        shell: bash
+        run: go test -race -json ./... > unit-test.json
+
+      - name: 단위 테스트 결과
+        if: always()
+        run: bash .github/scripts/go-test-report.sh unit-test.json "단위 테스트 결과"
+
+      - name: 빌드
+        run: make build VERSION="ci-${GITHUB_SHA::7}"
+
+      # 테스트는 통과했는데 바이너리가 실제로는 뜨지 않는 경우를 잡는다:
+      # -version과 예시 설정의 check-config(스키마 검증 + 환경 변수 Preflight, 네트워크 없음)
+      - name: 바이너리 스모크
+        env:
+          TERSEWATCH_TELEGRAM_TOKEN: "123456:ci-fake-token"
+          MAIN_DB_DSN: "ci:ci-test-only@tcp(127.0.0.1:3306)/"
+          CACHE_REDIS_PASSWORD: ci-test-only
+        run: |
+          ./bin/tersewatch -version | grep -q "ci-${GITHUB_SHA::7}"
+          ./bin/tersewatch check-config -config config.example.yaml
+          # 필수 환경 변수가 없으면 실패해야 한다(Preflight가 실제로 동작하는지)
+          if env -u TERSEWATCH_TELEGRAM_TOKEN ./bin/tersewatch check-config -config config.example.yaml; then
+            echo "스모크 실패: 봇 토큰 없이 check-config가 통과했다"
+            exit 1
+          fi
+          echo "스모크 성공"
+
+      - name: 테스트 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: unit-test.json
+          retention-days: 7
+
+  # testcontainers가 MySQL·Redis·Toxiproxy·k6 컨테이너를 직접 띄운다(러너의 Docker 사용).
+  # 수집기 통합 테스트와 장애 주입 시나리오(test/faultinjection)를 포함한다
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: 통합 테스트(-race, testcontainers)
+        shell: bash
+        run: go test -race -tags=integration -timeout 25m -json ./... > integration-test.json
+
+      - name: 통합 테스트 결과
+        if: always()
+        run: bash .github/scripts/go-test-report.sh integration-test.json "통합 테스트 결과"
+
+      - name: 테스트 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-report
+          path: integration-test.json
+          retention-days: 7
