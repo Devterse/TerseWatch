@@ -3,10 +3,19 @@
 # 실제 Claude API를 호출하는 AI 정확도 평가(make ai-eval)는 비용이 들어 CI에서 실행하지 않는다.
 name: CI
 
+# 문서·에이전트 정의만 바뀐 변경은 코드에 영향이 없으므로 CI를 건너뛴다.
 on:
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
 
 concurrency:
   group: ci-${{ github.ref }}
