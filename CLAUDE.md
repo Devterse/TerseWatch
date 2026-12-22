@@ -165,21 +165,23 @@ go build -trimpath -ldflags='-s -w' -o bin/tersewatch ./cmd/tersewatch
 ```
 
 ## 에이전트 팀 활용 가이드
-`.claude/agents/`에 6개 역할별 서브에이전트가 정의되어 있다. 메인 세션은 직접 모든 작업을 처리하기보다 성격에 맞는 에이전트에 위임해 품질과 안전 규칙을 유지한다.
+`.claude/agents/`에 8개 역할별 서브에이전트가 있다. 모든 패키지·파일에 소유 에이전트가 정확히 하나 있다. 에이전트 정의는 역할·소유 영역·완료 조건만 담고 **사양은 이 문서를 단일 원천으로 참조**한다(사양을 에이전트 파일에 복제하지 않는다 — 복제본은 낡는다).
 
-| 에이전트 | 담당 영역 | 위임 시점 |
-| --- | --- | --- |
-| `architect` | 패키지 구조, 인터페이스, YAML 스키마, 작업 분할, `CLAUDE.md` | 새 기능 설계, 패키지 경계/인터페이스 변경, 큰 작업 분해 |
-| `collector-dev` | `internal/collector/{host,http,mysql,redis,docker,log,change}` | 수집기 구현·버그 수정·쿼리/메모리 최적화, 변경 이벤트(재시작·이미지 변경·uptime 리셋·설정 mtime·배포 마커) 감지 |
-| `alert-dev` | `internal/storage`, `rule`, `incident`, `notify`, `bot` | 룰 평가, `depends_on` 그룹핑, 스냅샷, 변경 이벤트 저장, rollup 기반 baseline, 유사 인시던트 매칭, `/resolve`, Telegram 알림·메시지 수정·봇 명령·mute, 헬스 리포트, 하트비트 |
-| `ai-dev` | `internal/ai`, (나중에) `internal/mcp` | Claude API 직접 호출 루트 원인 분석(자동·명령 요청), 구조화 출력·인용 검증, 토큰 예산, PII 마스킹, rate limit, (선택) MCP 도구 |
-| `test-engineer` | 단위·통합 테스트, `testcontainers-go`, `Toxiproxy`/`k6`, `httptest` 가짜 Telegram, AI 평가 fixture | 테스트 보강, 장애 주입 시나리오 작성 및 알림 발화 검증, AI 정확도 평가 시나리오 |
-| `reviewer` | 읽기 전용 코드 리뷰(파일 수정 금지) | 구현 완료 후 PR/커밋 전 안전 규칙·리소스·에러 처리·커버리지·AI 인용/fallback·`/resolve` 접근 제어 점검 |
+| 에이전트 | 모델 | 소유 영역 | 위임 시점 |
+| --- | --- | --- | --- |
+| `architect` | opus | `internal/domain`, `CLAUDE.md`, `docs/overview.html`, `.claude/agents/`, config 스키마 결정 | 새 기능 설계, 인터페이스·domain 타입·YAML 스키마 변경, 여러 영역에 걸친 작업 분해 |
+| `collector-dev` | sonnet | `internal/collector/**`(스케줄러·tail·헬퍼 포함) | 수집기·쿼리·명령, 변경 이벤트 감지, Snapshotter 증거, TLS 만료 |
+| `pipeline-dev` | sonnet | `internal/storage`, `rule`, `incident`, `warning`, `stats` | 저장·rollup·retention·baseline·유사 인시던트, 룰·for·dedupe·recovery, 그룹핑·스냅샷·분석 컨텍스트, 전달 재시도·재알림·복원 유예·음소거 보류, 조기 경보 |
+| `notify-dev` | sonnet | `internal/notify`, `bot`, `selfhealth`, `textutil` | Telegram 전송·수정·렌더링, 봇 명령·allowlist, 헬스 리포트, 하트비트, 자체 고장 감지 |
+| `ai-dev` | sonnet | `internal/ai`(평가 하네스·fixture 생성기 포함), (나중에) `internal/mcp` | 프롬프트, 토큰 예산, 마스킹, rate limit, 구조화 출력·인용 검증·fallback, 키·모델 probe |
+| `platform-dev` | sonnet | `cmd/tersewatch`, `internal/config`, `deploy/`, `Makefile`, `.github/`, `.golangci.yml`, `config.example.yaml`, `README.md` | DI 조립, 서브커맨드(`run`/`check-config`/`check`/`deploy-mark`/`version`), Preflight, 설정 검증, 배포·CI |
+| `test-engineer` | sonnet | `internal/testutil`, `test/faultinjection`, `*_integration_test.go`, AI 평가 시나리오(`expected.yaml`) | 교차 패키지 통합·장애 주입, 안전 규칙 증명, 회귀·flaky 정리 |
+| `reviewer` | opus | 읽기 전용(파일 수정 금지) | 커밋·PR 전 필수 |
 
-`internal/config`, `cmd/tersewatch` 조립 작업은 `architect`가 경계와 스키마를 확정한 뒤 메인 세션에서 직접 진행하거나 범위가 큰 부분만 관련 에이전트에 위임한다.
+패키지 내부 단위 테스트는 해당 소유 에이전트가 구현과 함께 작성한다. `test-engineer`는 경계를 넘는 검증과 테스트 인프라를 맡는다.
 
 ### 권장 작업 흐름
-1. **설계**: 새 마일스톤이나 인터페이스 변경은 `architect`로 스펙·인터페이스·작업 목록을 확정한다.
-2. **병렬 구현**: 인터페이스가 확정되면 영역별로 `collector-dev`, `alert-dev`, `ai-dev`에 작업을 분배한다.
-3. **검증**: `test-engineer`로 통합 테스트 및 장애 주입 시나리오를 추가하고 `go test -race` 통과를 확인한다.
-4. **리뷰**: 커밋 전 반드시 `reviewer`를 호출해 안전 규칙(읽기 전용, 마스킹, 리소스)과 코드 품질을 점검한다. 지적 사항 수정 후 커밋한다.
+1. **설계**: 인터페이스·domain·스키마가 바뀌거나 2개 이상 영역에 걸치면 `architect`가 계약과 작업 분해 표(파일·의존 순서·병렬 가능 여부·완료 조건)를 먼저 낸다. 한 영역 안의 작은 수정은 바로 소유 에이전트에 맡긴다.
+2. **병렬 구현**: 계약이 확정되면 서로 다른 소유 영역의 작업을 동시에 위임한다. 같은 파일을 두 에이전트가 동시에 수정하지 않게 한다(필요하면 `isolation: worktree`).
+3. **검증**: 각 에이전트는 자기 패키지의 `gofmt`·`go vet`·`go test -race`를 통과시켜 보고한다. 교차 영역 변경은 `test-engineer`가 통합·장애 주입 시나리오로 증명한다.
+4. **리뷰**: 커밋 전 반드시 `reviewer`를 호출한다. 지적은 담당 에이전트별로 돌려보내 수정한 뒤 커밋한다.
