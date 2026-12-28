@@ -250,6 +250,7 @@ type delivery struct {
 	announced          domain.Severity
 	escalationAttempts int       // failed escalation sends in a row
 	escalationRetryAt  time.Time // earliest next escalation send
+	escalating         bool      // an escalation send is in flight: announced is only a claim
 }
 
 // undelivered reports whether the first alert is known not to have reached

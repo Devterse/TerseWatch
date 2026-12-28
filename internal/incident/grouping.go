@@ -236,7 +236,10 @@ func (m *Manager) reRootLocked(victims []*state, ev domain.AlertEvent) (*state, 
 		if o.inc.Severity == domain.SeverityCritical {
 			survivor.inc.Severity = domain.SeverityCritical
 		}
-		if o.msgs.first == firstDelivered && o.msgs.announced == domain.SeverityCritical {
+		// An escalation still being sent may fail, and o would not retry it
+		// once merged: the survivor then notifies itself. A rare second
+		// message is better than none.
+		if o.msgs.first == firstDelivered && o.msgs.announced == domain.SeverityCritical && !o.msgs.escalating {
 			survivor.msgs.announced = domain.SeverityCritical // o's message already notified it
 		}
 		o.active = map[string]*activeAlert{}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Devterse/TerseWatch/internal/domain"
 	"github.com/Devterse/TerseWatch/internal/notify"
+	"github.com/Devterse/TerseWatch/internal/testutil"
 )
 
 func warn(target, rule string) domain.AlertEvent {
@@ -205,5 +206,49 @@ func TestMergeOfHeldCriticalEscalates(t *testing.T) {
 	mustHandle(t, e.m, warn("main-db", "conns"))
 	if n := len(escalations(e)); n != 1 {
 		t.Fatalf("escalations = %d, want 1", n)
+	}
+}
+
+// failingEscalation makes the escalation of one incident hang until release
+// is closed, and then fail.
+type failingEscalation struct {
+	*testutil.EditableNotifier
+	incidentID       int64
+	started, release chan struct{}
+}
+
+func (n *failingEscalation) Send(ctx context.Context, msg domain.AlertMessage) error {
+	if msg.Kind == domain.MsgEscalation && msg.IncidentID == n.incidentID {
+		close(n.started)
+		<-n.release
+		return &notify.APIError{Method: "sendMessage", Code: 502, Description: "Bad Gateway"}
+	}
+	return n.EditableNotifier.Send(ctx, msg)
+}
+
+// The escalation of an incident fails after the incident was merged: the
+// surviving one has to notify, because a merged incident sends nothing more.
+func TestMergeDuringFailingEscalationStillNotifies(t *testing.T) {
+	n := &failingEscalation{incidentID: 2, started: make(chan struct{}), release: make(chan struct{})}
+	e := newEnv(t, func(d *Deps) {
+		noAI(d)
+		n.EditableNotifier = testutil.NewEditableNotifier("telegram")
+		d.Notifiers = []domain.Notifier{n}
+	})
+	mustHandle(t, e.m, warn("terselog", "slow"))
+	mustHandle(t, e.m, warn("admin", "slow"))
+	if err := e.m.Handle(context.Background(), fire("admin", "target_down")); err != nil {
+		t.Fatal(err)
+	}
+	<-n.started
+	err := e.m.Handle(context.Background(), warn("main-db", "conns")) // root cause of both
+	close(n.release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.m.Wait()
+	got := kinds(n.Sends(), domain.MsgEscalation)
+	if len(got) != 1 || got[0].IncidentID != 1 {
+		t.Fatalf("want one escalation from the surviving incident, got %+v", got)
 	}
 }

@@ -83,6 +83,7 @@ func (m *Manager) escalate(st *state) bool {
 	// Claimed before the send: a critical alert that resolves meanwhile
 	// arms it again.
 	st.msgs.announced = domain.SeverityCritical
+	st.msgs.escalating = true
 	inc := cloneIncident(st.inc)
 	alerts := criticalAlertsLocked(st)
 	m.mu.Unlock()
@@ -92,6 +93,7 @@ func (m *Manager) escalate(st *state) bool {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	st.msgs.escalating = false
 	if delivered || len(m.d.Notifiers) == 0 {
 		st.msgs.escalationAttempts = 0
 		return true
