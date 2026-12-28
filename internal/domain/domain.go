@@ -349,14 +349,15 @@ type Analyzer interface {
 type MessageKind string
 
 const (
-	MsgIncident MessageKind = "incident" // first rule-based alert
-	MsgAnalysis MessageKind = "analysis" // AI analysis appended (edit or follow-up)
-	MsgRecovery MessageKind = "recovery" // recovery notice
-	MsgReport   MessageKind = "report"   // morning health report
-	MsgReply    MessageKind = "reply"    // bot command reply
-	MsgWarning  MessageKind = "warning"  // early warning
-	MsgReminder MessageKind = "reminder" // "still ongoing" reminder for a long incident
-	MsgSelf     MessageKind = "self"     // TerseWatch's own health problem (best effort)
+	MsgIncident   MessageKind = "incident"   // first rule-based alert
+	MsgAnalysis   MessageKind = "analysis"   // AI analysis appended (edit or follow-up)
+	MsgRecovery   MessageKind = "recovery"   // recovery notice
+	MsgReport     MessageKind = "report"     // morning health report
+	MsgReply      MessageKind = "reply"      // bot command reply
+	MsgWarning    MessageKind = "warning"    // early warning
+	MsgReminder   MessageKind = "reminder"   // "still ongoing" reminder for a long incident
+	MsgEscalation MessageKind = "escalation" // an open warning incident became critical
+	MsgSelf       MessageKind = "self"       // TerseWatch's own health problem (best effort)
 )
 
 // AlertMessage is a rendered outgoing message.

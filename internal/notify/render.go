@@ -232,6 +232,32 @@ func RenderReminder(inc domain.Incident, elapsed time.Duration, active []domain.
 	return b.String()
 }
 
+// maxRenderEscalation is how many critical alerts an escalation lists.
+const maxRenderEscalation = 5
+
+// RenderEscalation renders the message sent when an incident announced as a
+// warning becomes critical:
+//
+//	🚨 #42 경고에서 심각으로 바뀜
+//	root cause: main-db / impact: terselog
+//	- 🔴 target_down: main-db 응답 없음 (30초 지속)
+//	상세: /incident 42
+//
+// alerts are the firing critical alerts.
+func RenderEscalation(inc domain.Incident, alerts []domain.AlertEvent) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "🚨 #%d 경고에서 심각으로 바뀜\n%s", inc.ID, RootImpactLine(inc))
+	for i, a := range alerts {
+		if i == maxRenderEscalation {
+			fmt.Fprintf(&b, "\n- 외 %d건", len(alerts)-i)
+			break
+		}
+		b.WriteString("\n- " + FormatAlert(a))
+	}
+	fmt.Fprintf(&b, "\n상세: /incident %d", inc.ID)
+	return b.String()
+}
+
 func alertIcon(a domain.AlertEvent) string {
 	switch {
 	case a.State == domain.AlertResolved:

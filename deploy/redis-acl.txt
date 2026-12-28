@@ -19,6 +19,11 @@
 #
 # Replace CHANGE_ME (same value as CACHE_REDIS_PASSWORD), run with redis-cli as
 # an admin user, then persist it (ACL SAVE with an aclfile, or CONFIG REWRITE).
+#
+# Redis in Docker without a config file (the redis image's default) can do
+# neither: the user is gone after a restart. Pass it as a server argument:
+#   redis-server --user tersewatch on '>CHANGE_ME' resetchannels '%R~*' -@all +ping +info '+slowlog|get' '+slowlog|len' +scan +pttl +select +hello +auth
+# (TerseLog's deploy/compose.prod.yml does this from TERSEWATCH_REDIS_PASSWORD.)
 
 # Redis 7.0+ (%R~* = read-only key permission, needed by PTTL on sampled keys):
 ACL SETUSER tersewatch reset on >CHANGE_ME resetchannels %R~* -@all +ping +info +slowlog|get +slowlog|len +scan +pttl +select +hello +auth

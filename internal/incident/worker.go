@@ -111,10 +111,10 @@ func runPasses[T any](m *Manager, p *passState, prepare func() (T, bool), do fun
 
 // ioWorker is the per-incident background I/O worker. kick runs at most one
 // goroutine per incident at a time; it owns every write of the incident row
-// (persist), every message edit (pushEdits), the reminders and the recovery
-// message, so those never run concurrently for one incident (a reminder can
-// never follow its recovery). Kicks that arrive while it
-// runs are coalesced into one more pass.
+// (persist), every message edit (pushEdits), the escalations, the reminders
+// and the recovery message, so those never run concurrently for one incident
+// (a reminder or an escalation can never follow its recovery). Kicks that
+// arrive while it runs are coalesced into one more pass.
 type ioWorker struct {
 	passState              // guarded by Manager.mu
 	recovery  *recoveryJob // guarded by Manager.mu; queued by finish, taken by the next pass
@@ -170,19 +170,24 @@ func (m *Manager) kick(st *state) {
 			if job != nil {
 				m.capturePostWindow(st) // recovered before MetricWindow elapsed: keep what there is
 			}
+			// Before the store write and the edits: it is the one message
+			// here that must reach the user quickly.
+			escalated := job == nil && m.escalate(st)
 			m.persist(st)
 			m.pushEdits(st) // after a recovery: the first alert shows every alert as 복구됨
 			if job != nil {
 				m.recover(st, job.unconfirmed)
-			} else if jobs.remind || jobs.release {
-				// A held first alert is checked first (on every reminder
-				// slot too); once it went out, the slot's reminder is not
-				// needed.
-				if m.releaseHeld(st) {
-					m.kick(st) // persist the new message refs
-				} else if jobs.remind {
-					m.remind(st) // re-checks under m.mu that st is still open
-				}
+				return
+			}
+			// A held first alert is checked first (on every reminder slot
+			// too); once it or an escalation went out, the slot's reminder
+			// is not needed.
+			if (jobs.remind || jobs.release) && m.releaseHeld(st) {
+				m.kick(st) // persist the new message refs
+				return
+			}
+			if !escalated && jobs.remind {
+				m.remind(st) // re-checks under m.mu that st is still open
 			}
 		})
 	}()

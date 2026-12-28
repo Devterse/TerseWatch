@@ -236,6 +236,12 @@ func (m *Manager) reRootLocked(victims []*state, ev domain.AlertEvent) (*state, 
 		if o.inc.Severity == domain.SeverityCritical {
 			survivor.inc.Severity = domain.SeverityCritical
 		}
+		// An escalation still being sent may fail, and o would not retry it
+		// once merged: the survivor then notifies itself. A rare second
+		// message is better than none.
+		if o.msgs.first == firstDelivered && o.msgs.announced == domain.SeverityCritical && !o.msgs.escalating {
+			survivor.msgs.announced = domain.SeverityCritical // o's message already notified it
+		}
 		o.active = map[string]*activeAlert{}
 		o.mergedInto = survivor
 		o.inc.Status = domain.IncidentMerged
@@ -269,6 +275,7 @@ func (m *Manager) afterReRoot(survivor *state, others []*state, oldRoot string, 
 	for _, o := range others {
 		m.kick(o) // persist Status=merged and edit its message
 	}
+	m.kick(survivor) // an escalation does not wait for the context rebuild
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -365,6 +372,7 @@ func (m *Manager) handleResolved(ev domain.AlertEvent) {
 	}
 	prev := st.active[key].ev
 	delete(st.active, key)
+	st.rearmEscalationLocked()
 	rec := prev
 	rec.State = domain.AlertResolved
 	if !ev.At.IsZero() {

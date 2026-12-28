@@ -83,7 +83,7 @@ func (m *Mute) Muted() (bool, time.Time) {
 // Suppresses reports whether a message of the given kind must be dropped now.
 func (m *Mute) Suppresses(kind domain.MessageKind) bool {
 	switch kind {
-	case domain.MsgIncident, domain.MsgRecovery, domain.MsgWarning:
+	case domain.MsgIncident, domain.MsgEscalation, domain.MsgRecovery, domain.MsgWarning:
 		muted, _ := m.Muted()
 		return muted
 	default:
@@ -166,7 +166,7 @@ func (m *Mute) Active() []MuteEntry {
 
 // SuppressesFor reports whether a message of the given kind about target
 // must be dropped now: Suppresses(kind), or a target-scoped kind (incident,
-// recovery, reminder, warning) while the global mute is on or target is
+// escalation, recovery, reminder, warning) while the global mute is on or target is
 // muted. For an incident pass its ROOT CAUSE: a muted impact-only target
 // does not suppress an incident whose root cause is unmuted.
 func (m *Mute) SuppressesFor(kind domain.MessageKind, target string) bool {
@@ -174,7 +174,7 @@ func (m *Mute) SuppressesFor(kind domain.MessageKind, target string) bool {
 		return true
 	}
 	switch kind {
-	case domain.MsgIncident, domain.MsgRecovery, domain.MsgReminder, domain.MsgWarning:
+	case domain.MsgIncident, domain.MsgEscalation, domain.MsgRecovery, domain.MsgReminder, domain.MsgWarning:
 	default:
 		return false
 	}

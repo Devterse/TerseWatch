@@ -167,7 +167,7 @@ footer{border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
         <div class="step key"><div class="t">발화 직후</div><h3>증거 스냅샷</h3><p>락 대기, 실행 중 쿼리, 최근 에러 로그, Redis INFO, 직전 6시간 변경 이벤트, 지난주 같은 시각 값, 유사 과거 인시던트를 E1, E2… ID로 고정합니다.</p></div>
         <div class="step key"><div class="t">약 1초</div><h3>1차 알림</h3><p>규칙 기반 진단을 Telegram으로 보냅니다. AI 없이도 "무엇이 바뀌었나, 평소와 얼마나 다른가, 예전에 어떻게 고쳤나"가 들어 있습니다.</p></div>
         <div class="step"><div class="t">수십 초 뒤 (키가 있을 때만)</div><h3>AI 원인 분석</h3><p>토큰 예산으로 줄이고, 개인정보와 비밀을 가린 뒤 Claude에 보냅니다. 응답의 인용 ID를 검증해 같은 메시지에 원인 / 확신도 / 근거 / 응급조치 / 근본 수정을 덧붙입니다.</p></div>
-        <div class="step"><div class="t">지속 중 · 해소</div><h3>재알림과 복구</h3><p>설정하면 2시간마다 답장으로 "지속 중"을 알리고, 해소되면 지속 시간과 함께 복구 메시지를 보냅니다. 해결 메모가 없으면 <code>/resolve</code> 안내를 붙입니다.</p></div>
+        <div class="step"><div class="t">지속 중 · 해소</div><h3>재알림과 복구</h3><p>경고로 알린 인시던트가 심각해지면 메시지 수정에 그치지 않고 새 답장으로 알립니다. 설정하면 2시간마다 답장으로 "지속 중"을 알리고, 해소되면 지속 시간과 함께 복구 메시지를 보냅니다. 해결 메모가 없으면 <code>/resolve</code> 안내를 붙입니다.</p></div>
       </div>
     </div>
     <figure id="group">
@@ -327,7 +327,7 @@ root cause: main-db / impact: terselog
     ["/incident 42 · #42 더 자세히", "저장된 증거로 AI 재분석(키가 없으면 증거 요약)"],
     ["/resolve 42 <메모>", "해결 방법 기록. 다음 유사 인시던트 알림과 AI 입력에 재사용"],
     ["/mute 30m · /unmute", "전체 알림 잠시 끄기·켜기"],
-    ["/mute main-db 1h · /unmute main-db", "한 대상만 끄기. 원인이 그 대상인 새 알림과 재알림만 보류"],
+    ["/mute main-db 1h · /unmute main-db", "한 대상만 끄기. 원인이 그 대상인 새 알림, 심각 전환 알림, 재알림만 보류"],
     ["/help", "명령 목록"]
   ];
   document.getElementById("bot").innerHTML = bot.map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td>${esc(d)}</td></tr>`).join("");
