@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +48,10 @@ type checker struct {
 	hc        *http.Client  // nil: default client
 	aiOpts    []ai.Option   // tests: fake Anthropic server
 	sampleGap time.Duration // 0: defaultCheckSampleGap
+
+	// dockerUnknown: a docker target failed, so which docker.* metrics its
+	// target_map targets would get is not known (set by checkTargets).
+	dockerUnknown bool
 
 	mu    sync.Mutex
 	fails int
@@ -149,7 +155,8 @@ type targetReport struct {
 	failures   []string // "<tier>: <err>"
 	down       bool
 	metrics    map[string]bool
-	results    int // successful collects; -1: the set has nothing to check
+	mapped     observedSet // metrics reported for other targets (docker.target_map)
+	results    int         // successful collects; -1: the set has nothing to check
 	collectors int
 	snapItems  int
 	snapErr    error
@@ -204,6 +211,21 @@ func (c *checker) checkTargets(ctx context.Context) observedSet {
 	observed := observedSet{}
 	for _, rep := range reports {
 		c.reportTarget(rep, observed)
+	}
+	// A docker target reports the metrics of a target_map container under
+	// the mapped target, so they count there. A mapped target that failed
+	// itself stays unknown.
+	for _, rep := range reports {
+		for target, names := range rep.mapped {
+			if own, ok := observed[target]; ok {
+				maps.Copy(own, names)
+			} else {
+				observed[rep.name+"/"+target] = names // still seen by target: "*" rules
+			}
+		}
+		if rep.typ == string(config.TypeDocker) && observed[rep.name] == nil {
+			c.dockerUnknown = true
+		}
 	}
 	return observed
 }
@@ -264,7 +286,15 @@ rounds:
 				}
 				if target == "" || target == s.Target {
 					rep.metrics[m.Name] = true
+					continue
 				}
+				if rep.mapped == nil {
+					rep.mapped = observedSet{}
+				}
+				if rep.mapped[target] == nil {
+					rep.mapped[target] = map[string]bool{}
+				}
+				rep.mapped[target][m.Name] = true
 			}
 		}
 	}
@@ -313,6 +343,9 @@ func (c *checker) reportTarget(rep *targetReport, observed observedSet) {
 	}
 	if len(rep.failures) == 0 && !rep.down {
 		msg := fmt.Sprintf("%s: %d metrics", label, len(rep.metrics))
+		for _, target := range slices.Sorted(maps.Keys(rep.mapped)) {
+			msg += fmt.Sprintf(", %d for %s", len(rep.mapped[target]), target)
+		}
 		if rep.snapshot && rep.snapErr == nil {
 			msg += fmt.Sprintf(", snapshot %d evidence items", rep.snapItems)
 		}
@@ -325,13 +358,14 @@ func (c *checker) reportTarget(rep *targetReport, observed observedSet) {
 // feature that is off.
 func (c *checker) checkRules(observed observedSet) {
 	for _, r := range c.cfg.Rules {
+		if c.dockerUnknown && strings.HasPrefix(r.Metric, "docker.") {
+			continue // the docker target already has a FAIL line
+		}
 		if r.Target == "*" {
 			seen, checked := false, false
-			for _, t := range c.cfg.Targets {
-				if m, ok := observed[t.Name]; ok {
-					checked = true
-					seen = seen || m[r.Metric]
-				}
+			for _, m := range observed {
+				checked = true
+				seen = seen || m[r.Metric]
 			}
 			if checked && !seen {
 				c.line("WARN", "rule %s: metric %s was not reported by any target (typo, wrong target type or feature off?)", r.Name, r.Metric)

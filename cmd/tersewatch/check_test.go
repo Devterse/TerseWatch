@@ -393,3 +393,39 @@ func TestCheckLineFoldsMultilineErrors(t *testing.T) {
 		t.Fatalf("line = %q", got)
 	}
 }
+
+// Metrics a docker target reports under its target_map targets count for
+// those targets; when the docker target fails they are unknown, not missing.
+func TestCheckRulesSeeTargetMappedDockerMetrics(t *testing.T) {
+	const rules = `
+  - {name: mem, target: h, metric: docker.mem_percent, op: ">", value: 90}
+  - {name: down, target: "*", metric: docker.up, op: "==", value: 0}
+`
+	for name, tc := range map[string]struct {
+		dockerErr error
+		metrics   []string
+		warnings  int
+	}{
+		"mapped":        {metrics: []string{"docker.up", "docker.mem_percent"}},
+		"not reported":  {metrics: []string{"docker.up"}, warnings: 1},
+		"docker failed": {dockerErr: errors.New("proxy refused")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctors, _ := healthyTargets()
+			ctors.byType[config.TypeDocker] = func(config.Target, *config.Config, func(string) string, *slog.Logger) (domain.TargetSet, error) {
+				// The collector's metrics belong to target h, not to "containers".
+				mapped := &fakeCollector{target: "h", tier: domain.TierMetrics, metrics: tc.metrics, err: tc.dockerErr}
+				return set("containers", nil, mapped)()
+			}
+			f := newCheckFixture(t, rules, ctors, 0)
+			f.cfg.Targets = append(f.cfg.Targets, config.Target{Name: "containers", Type: config.TypeDocker})
+			out, _ := f.run(t)
+			if n := strings.Count(out, "WARN rule"); n != tc.warnings {
+				t.Errorf("rule warnings = %d, want %d:\n%s", n, tc.warnings, out)
+			}
+			if tc.dockerErr == nil {
+				wantLines(t, out, fmt.Sprintf("target containers (docker): 0 metrics, %d for h", len(tc.metrics)))
+			}
+		})
+	}
+}

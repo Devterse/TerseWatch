@@ -14,7 +14,9 @@
 //     that is the root cause or an impacted member of an open incident — or T
 //     is itself a member — the alert is attached to that incident (T becomes
 //     an impacted target) and the first alert message is edited. If several
-//     incidents match, the oldest wins. When T is a new member, the analysis
+//     incidents match, the oldest wins. A critical alert joining an incident
+//     announced as a warning also sends a new message (Escalation below).
+//     When T is a new member, the analysis
 //     context is rebuilt like on a re-root (new generation; T's recent
 //     changes, firing-metric baseline, rule and snapshot evidence; snapshots
 //     already taken for other members are reused), saved again, the message
@@ -67,6 +69,16 @@
 // never follows the recovery message. A muted reminder is skipped, not
 // queued. After Restore the schedule continues from StartedAt; reminders
 // missed while TerseWatch was down are not replayed.
+//
+// Escalation: an edit makes no notification, so when a critical alert fires
+// in an incident whose chats were only told about warnings (attach or
+// re-root), a MsgEscalation replying to the first alert is sent once. It is
+// armed again when no critical alert is firing any more. Further criticals of
+// an incident already announced as critical stay edits (that is the
+// grouping). A muted escalation is sent after the mute ends and a failed one
+// is retried with the backoff of the first alert, both only while a critical
+// alert is still firing. After a restart the restored alerts count as
+// announced (see escalate.go).
 //
 // Muting: every mute decision uses the incident's CURRENT root cause, read
 // under Manager.mu when the send happens (a re-root during FirstAlertBudget
@@ -230,6 +242,14 @@ type delivery struct {
 	editFailed   bool
 	editAttempts int
 	editRetryAt  time.Time
+
+	// announced is the severity of the firing alerts the chats were last
+	// notified about with a new message (an edit does not notify anyone):
+	// set by the first alert and by an escalation, lowered again once no
+	// critical alert is firing (see escalate.go).
+	announced          domain.Severity
+	escalationAttempts int       // failed escalation sends in a row
+	escalationRetryAt  time.Time // earliest next escalation send
 }
 
 // undelivered reports whether the first alert is known not to have reached
@@ -302,8 +322,8 @@ type Manager struct {
 	mu      sync.Mutex
 	open    map[int64]*state // guarded by mu; open incidents by lid
 	nextLID int64            // guarded by mu
-	// heldLoop is true while the delivery loop (held / failed first alerts,
-	// failed edits) runs (guarded by mu).
+	// heldLoop is true while the delivery loop (held / failed first alerts and
+	// escalations, failed edits) runs (guarded by mu).
 	heldLoop bool
 
 	wg      sync.WaitGroup     // background I/O and analyses (Wait)

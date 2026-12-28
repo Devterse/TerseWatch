@@ -109,7 +109,7 @@ func newTargetSet(t config.Target, eng engine, iv config.Intervals, o options) d
 		Target: t.Name,
 		Collectors: []domain.ScheduledCollector{
 			collector.Entry(&livenessCollector{inst: inst}, t.Name, domain.TierLiveness, iv),
-			collector.Entry(&metricsCollector{inst: inst, prev: map[string]containerState{}, cpu: map[string]cpuSample{}, absent: map[string]int{}},
+			collector.Entry(&metricsCollector{inst: inst, prev: map[string]containerState{}, cpu: map[string]cpuSample{}, absent: map[string]int{}, streaks: map[string]restartStreak{}},
 				t.Name, domain.TierMetrics, iv),
 		},
 		Snapshotter: &snapshotter{inst: inst, timeout: collector.Timeout(iv)},
@@ -222,6 +222,7 @@ type containerState struct {
 	imageRef     string
 	restartCount int
 	startedAt    string
+	seenAt       time.Time
 }
 
 type cpuSample struct {
@@ -236,11 +237,67 @@ type cpuSample struct {
 // produce image_change / container_restart when the container reappears.
 const absentKeepTicks = 20
 
+// restartQuiet is how long a container must run without a restart before
+// docker.restart_streak falls back to 0.
+const restartQuiet = 10 * time.Minute
+
 type metricsCollector struct {
-	inst   *instance
-	prev   map[string]containerState // by container name
-	cpu    map[string]cpuSample      // by container name
-	absent map[string]int            // consecutive ticks missing from a successful list
+	inst    *instance
+	prev    map[string]containerState // by container name
+	cpu     map[string]cpuSample      // by container name
+	absent  map[string]int            // consecutive ticks missing from a successful list
+	streaks map[string]restartStreak  // current run of restarts, by container name
+}
+
+type restartStreak struct {
+	count int
+	last  time.Time // when the latest restart was observed
+}
+
+// streakMetric reports how often the container restarted in place without a
+// quiet period of restartQuiet in between, after adding n restarts seen now.
+// It is what catches a crash loop: each outage is too short for docker.up or
+// a liveness rule with a `for`. Unlike docker.restart_count (cumulative until
+// the container is recreated) it falls back to 0, so a rule on it recovers;
+// unlike a count over a sliding window it does not go up and down around a
+// rule's threshold while the loop goes on. Restarts before TerseWatch started
+// are not known and not counted.
+func (c *metricsCollector) streakMetric(target, name string, n int, at time.Time) domain.Metric {
+	st := c.streaks[name]
+	if at.Sub(st.last) >= restartQuiet {
+		st.count = 0
+	}
+	if n > 0 {
+		st.count += n
+		st.last = at
+	}
+	if st.count == 0 {
+		delete(c.streaks, name)
+	} else {
+		c.streaks[name] = st
+	}
+	return domain.Metric{Target: target, Name: "docker.restart_streak", Value: float64(st.count), Unit: "count",
+		Labels: map[string]string{"container": name}, At: at}
+}
+
+// restartsBetween counts the in-place restarts between two observations of
+// one container. A recreated container (deploy, compose up) is a different
+// container and counts as none. docker restart changes only StartedAt. After a
+// gap of restartQuiet or more (the proxy was unreachable) it is not known how
+// close together the restarts were: they count as one.
+func restartsBetween(prev, cur containerState) int {
+	switch {
+	case prev.id != cur.id:
+		return 0
+	case cur.restartCount > prev.restartCount && cur.seenAt.Sub(prev.seenAt) >= restartQuiet:
+		return 1
+	case cur.restartCount > prev.restartCount:
+		return cur.restartCount - prev.restartCount
+	case validStart(cur.startedAt) && cur.startedAt != prev.startedAt:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func (c *metricsCollector) Name() string { return "docker:" + c.inst.name + ":metrics" }
@@ -262,7 +319,8 @@ func (c *metricsCollector) Collect(ctx context.Context) (domain.CollectResult, e
 		labels := map[string]string{"container": name}
 		res.Metrics = append(res.Metrics,
 			domain.Metric{Target: in.targetFor(name), Name: "docker.present", Value: 0, Labels: labels, At: at},
-			domain.Metric{Target: in.targetFor(name), Name: "docker.up", Value: 0, Labels: labels, At: at})
+			domain.Metric{Target: in.targetFor(name), Name: "docker.up", Value: 0, Labels: labels, At: at},
+			c.streakMetric(in.targetFor(name), name, 0, at))
 	}
 	c.trackAbsence(list)
 
@@ -281,10 +339,14 @@ func (c *metricsCollector) Collect(ctx context.Context) (domain.CollectResult, e
 		ins := f.inspect
 		res.Metrics = append(res.Metrics, stateMetrics(target, name, ins, at)...)
 		cur := stateOf(ins)
+		cur.seenAt = at
+		restarts := 0
 		if prev, ok := c.prev[name]; ok {
+			restarts = restartsBetween(prev, cur)
 			res.Changes = append(res.Changes, detectChanges(target, name, prev, cur, ins, at)...)
 		}
 		c.prev[name] = cur
+		res.Metrics = append(res.Metrics, c.streakMetric(target, name, restarts, at))
 
 		if !ins.State.Running {
 			delete(c.cpu, name)
@@ -379,6 +441,7 @@ func (c *metricsCollector) trackAbsence(list []containerSummary) {
 		if c.absent[name] > absentKeepTicks {
 			delete(c.prev, name)
 			delete(c.absent, name)
+			delete(c.streaks, name)
 		}
 	}
 }

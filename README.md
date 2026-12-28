@@ -57,7 +57,7 @@ go build -trimpath -ldflags='-s -w' -o bin/tersewatch ./cmd/tersewatch
 | --- | --- |
 | 설정 | `check-config`의 준비 점검과 같음 |
 | 대상(각각) | 데몬과 같은 읽기 전용 수집기를 모든 주기(liveness·metrics·heavy·stream)에 대해 2초 간격으로 두 번 실행(비율·증감 메트릭이 보이도록)하고, Snapshotter(락·실행 중 쿼리·`INFO` 등)를 한 번 실행. 메트릭 개수 출력. 권한 부족(PROCESS 권한, Redis ACL `NOPERM`), 소켓 프록시 거부, 읽을 수 없는 로그 파일 등은 `FAIL` |
-| 룰 | 룰의 `metric`이 그 대상에서 실제로 관측되지 않으면 `WARN`(오타, 다른 타입의 메트릭, 꺼진 기능). `target: "*"`이면 어느 대상에서도 관측되지 않을 때. 에러가 있을 때만 나오는 메트릭(예: 로그가 없을 때)도 여기 걸릴 수 있음 |
+| 룰 | 룰의 `metric`이 그 대상에서 실제로 관측되지 않으면 `WARN`(오타, 다른 타입의 메트릭, 꺼진 기능). `target: "*"`이면 어느 대상에서도 관측되지 않을 때. `target_map`으로 옮긴 `docker.*` 메트릭은 옮겨 간 대상의 것으로 보고, docker 대상이 `FAIL`이면 `docker.*` 룰은 판단하지 않음. 에러가 있을 때만 나오는 메트릭(예: 로그가 없을 때)도 여기 걸릴 수 있음 |
 | Telegram | `getMe`로 토큰 확인(봇 사용자 이름 출력). privacy mode가 켜져 있으면 `WARN`(그룹에서 `#42 더 자세히` 같은 일반 메시지를 못 봄). `-send-test`면 `chat_ids`마다 `✅ TerseWatch 연결 테스트` 메시지를 보내고 chat별 결과 출력(403: 봇이 강퇴·차단됨, 400: 잘못된 chat ID·슈퍼그룹 전환) |
 | AI | 키가 있으면 모델 정보를 한 번 조회(`GET /v1/models/{model}`, 토큰 과금 없음, 인시던트 데이터 전송 없음). 401(키 거부)·403(권한)·404(모델 이름) → `FAIL`과 해결 힌트. 키가 없으면 `OK ai: disabled` |
 | 저장소 | `data_dir/tersewatch.db`를 읽기 전용으로 열어 스키마 버전 확인. **만들거나 마이그레이션하지 않음**: 없으면 "run will create it", 오래됐으면 "run will migrate it to vN" |
@@ -87,12 +87,14 @@ go build -trimpath -ldflags='-s -w' -o bin/tersewatch ./cmd/tersewatch
 | `http` | `url`, `actuator_base`(선택), `expect_status`(기본 200), `insecure_skip_tls` | 상태 코드·지연. Actuator가 있으면 `/health`와 `/metrics/*`(HikariCP, JVM, `http.server.requests`, `process.uptime`) |
 | `mysql` | `dsn_env`, `max_conns`(1~2, 기본 2) | `SHOW GLOBAL STATUS/VARIABLES`, 실행 중 쿼리, InnoDB 트랜잭션·락 대기. `Uptime` 리셋을 재시작 이벤트로 기록 |
 | `redis` | `addr`, `username_env`, `password_env`, `db`, `max_conns`(1~2), `scan_sample`(1~1000, 기본 100) | `INFO`, `SLOWLOG`, `SCAN`+`PTTL` 샘플링으로 TTL 없는 키 비율 |
-| `docker` | `host`(GET-only 프록시 주소, `unix://` 거부), `containers`(비우면 전체), `target_map` | 컨테이너 상태·CPU·메모리·OOM·health. 재시작·이미지 변경 이벤트. `target_map`으로 컨테이너를 다른 대상에 귀속(예: `terselog-app: terselog`) |
+| `docker` | `host`(GET-only 프록시 주소, `unix://` 거부), `containers`(비우면 전체), `target_map` | 컨테이너 상태·CPU·메모리·OOM·health, 연속 재시작 횟수. 재시작·이미지 변경 이벤트. `target_map`으로 컨테이너를 다른 대상에 귀속(예: `terselog-prod-app-1: terselog`) |
 | `log` | `path`, `patterns`(기본 `\bERROR\b`), `max_line_bytes`(기본 2048) | 새 줄 중 패턴과 맞는 에러 수. 최근 에러 템플릿을 증거로 보관 |
 
 메트릭 이름은 `disk.used_percent`, `mem.used_percent`, `mysql.connections_usage_percent`, `redis.memory_usage_percent`, `hikaricp.connections.pending`, `http.latency_ms`처럼 `<영역>.<이름>` 형식이며, 모든 대상에 생존 메트릭 `up`(1/0)이 있습니다.
 
 **로그 메트릭:** `log.errors`는 **최근 60초 동안** 매칭된 에러 줄 수(수집 주기와 무관한 슬라이딩 윈도우), `log.errors_poll`은 한 번의 poll에서 읽은 수입니다. 따라서 `log.errors > 10, for: 1m`은 "분당 10건 초과가 1분간 지속"을 뜻합니다. 로그 파일을 읽을 수 없는 동안(없음, 권한 없음 등)에는 `log.errors`를 0으로 보고하지 않고 아예 보고하지 않으며(룰의 데이터 없음 처리가 적용됨), 읽을 수 없게 된 순간 한 번 Warn 로그(`log file unreadable: ...`), 다시 읽히면 Info 로그를 남깁니다. 시작 시 권한이 없던 파일이 나중에 읽히게 되면(예: `setfacl`) 기존 내용을 재생하지 않고 그 시점의 끝부터 읽습니다. 시작 후에 새로 생긴 파일만 처음부터 읽습니다.
+
+**컨테이너 재시작:** `docker.restart_streak`은 컨테이너가 **10분 이상 조용한 적 없이 연달아** 다시 시작한 횟수입니다. 앱이 죽고 살아나기를 반복하면 매번 `up`·`docker.up` 룰의 `for`보다 빨리 살아나 그 룰로는 잡히지 않으므로, `docker.restart_streak >= 3` 같은 룰을 두세요. 마지막 재시작 뒤 10분 동안 다시 죽지 않으면 0으로 돌아가고, 그때 복구로 알립니다. `docker restart`도 세고, 새 컨테이너로 바뀌는 배포와 TerseWatch 시작 전의 재시작은 세지 않습니다. 10분보다 긴 간격으로 죽는 경우는 잡지 못합니다. `docker.restart_count`는 컨테이너가 새로 만들어질 때까지 계속 쌓이는 값이라 룰에 맞지 않습니다.
 
 ### 의존성(`depends_on`)
 
@@ -176,6 +178,21 @@ go build -trimpath -ldflags='-s -w' -o bin/tersewatch ./cmd/tersewatch
 | `similar_limit` | `3` | 유사 과거 인시던트 수(0~3) |
 | `remind_every` | `0`(끔) | 열린 인시던트 리마인더 주기(최소 `10m`) |
 
+#### 경고가 큰 장애로 바뀔 때
+
+열린 인시던트에 새 알림이 묶이면 보통 1차 알림 메시지를 수정하기만 합니다. 수정은 휴대폰에 새 알림을 울리지 않으므로, **경고(`warning`)로만 알린 인시던트에 심각(`critical`) 알림이 더해지면** 1차 알림에 대한 답장으로 새 메시지를 보냅니다.
+
+```text
+🚨 #42 경고에서 심각으로 바뀜
+root cause: main-db / impact: terselog
+- 🔴 target_down: terselog 응답 없음 (30초 지속)
+상세: /incident 42
+```
+
+- 이미 심각으로 알린 인시던트에 심각 알림이 더 붙는 것은 연쇄 장애를 묶는 정상 동작이라 메시지 수정만 합니다.
+- 심각 알림이 모두 풀리고 경고만 남았다가 다시 심각해지면 또 보냅니다(인증서 만료 경고처럼 며칠씩 열려 있는 인시던트). 경고가 남아 있는 동안 심각 알림이 풀린 것은 1차 알림의 수정으로만 보이고, 복구 메시지는 모든 알림이 풀렸을 때 나갑니다.
+- root cause가 음소거 중이면 보류했다가 음소거가 끝난 뒤에도 심각 알림이 남아 있을 때 보냅니다. 모든 채널에서 전송이 실패하면 1차 알림과 같은 간격(1분, 2분, 이후 5분)으로 다시 보냅니다. 단, 보내지 못한 채 TerseWatch가 재시작되면 이미 알린 것으로 봅니다.
+
 #### 장기 인시던트 리마인더(`remind_every`)
 
 `remind_every: 2h`이면 복구되지 않은 인시던트에 발생 시각부터 2시간, 4시간, … 마다 1차 알림에 대한 **답장**으로 리마인더를 보냅니다(메시지 ID가 없는 채널, 그리고 1차 알림 전송에 실패해 메시지 ID가 없는 채팅방은 일반 메시지). `현재:`에는 발생 중인 알림 중 하나를 root cause 우선으로 보여 주며, 값은 리마인더를 보내는 시점에 저장된 그 시계열의 **최신 값**입니다(감지 시점 값이 아님). 나머지는 `외 N건`으로 셉니다. 해결 메모가 없을 때만 `/resolve` 안내가 붙습니다.
@@ -235,7 +252,7 @@ change:
   deploy_marker_file: /var/lib/tersewatch/deploy-markers.jsonl
   watch_files:     # mtime만 감시(내용은 읽지 않음) → config_change 이벤트
     - target: terselog
-      path: /etc/terselog/application.yml
+      path: /etc/terselog/application.yml   # 예시. tersewatch 사용자가 닿을 수 있는 경로
 ```
 
 하트비트는 `url_env`가 지정되고 그 환경 변수에 값이 있을 때만 동작합니다.
@@ -286,10 +303,12 @@ change:
 출처는 처음 한 번 감지해 캐시합니다. 어느 출처도 읽을 수 없으면(예: `PROCESS` 권한 없음) 증거에 "락 대기 없음"이 아니라 `unknown`으로 적습니다.
 
 ```sql
-CREATE USER 'tersewatch'@'127.0.0.1' IDENTIFIED BY '...' WITH MAX_USER_CONNECTIONS 2;
-GRANT PROCESS ON *.* TO 'tersewatch'@'127.0.0.1';
-GRANT SELECT ON performance_schema.* TO 'tersewatch'@'127.0.0.1';
+CREATE USER 'tersewatch'@'%' IDENTIFIED BY '...' WITH MAX_USER_CONNECTIONS 2;
+GRANT PROCESS ON *.* TO 'tersewatch'@'%';
+GRANT SELECT ON performance_schema.* TO 'tersewatch'@'%';
 ```
+
+`@` 뒤는 DSN의 주소가 아니라 **DB 서버가 보는 접속 주소**입니다. DB가 Docker 안에 있고 포트를 `127.0.0.1`에만 열었으면 Docker 네트워크의 주소(`172.x.0.1`)로 보여 `'127.0.0.1'` 계정은 거부됩니다. 그래서 `'%'`를 쓰고, 외부 접근은 포트를 `127.0.0.1`에만 여는 것으로 막습니다. DB를 서버에 직접 설치했다면 `'127.0.0.1'`로 좁히세요.
 
 애플리케이션 스키마 권한과 `REPLICATION CLIENT`는 필요 없습니다. `PROCESS`가 없으면 실행 중 쿼리·트랜잭션 지표가 비게 됩니다. MySQL·Redis·Docker의 생존 확인이 실패하면 그 이유(인증 실패, `NOPERM`, connection refused 등)를 첫 실패와 이유가 바뀔 때 Warn 로그(`mysql liveness ping failed` / `redis liveness ping failed` / `docker liveness ping failed`)로, 회복하면 Info 로그로 남깁니다. 설치 첫날 "다운" 알림이 오면 이 로그부터 보세요.
 
@@ -302,6 +321,8 @@ ACL SETUSER tersewatch reset on >CHANGE_ME resetchannels %R~* -@all +ping +info 
 ```
 
 `DBSIZE`·`TTL`·`TYPE`·`MEMORY USAGE`·`CONFIG GET`은 보내지 않으므로 허용하지 않습니다(키 수와 `maxmemory`는 `INFO`에서 읽음). 설정: `username_env`, `password_env`.
+
+`ACL SETUSER`로 만든 계정은 저장하지 않으면 재시작 때 사라집니다(`ACL SAVE` 또는 `CONFIG REWRITE`). 설정 파일 없이 도는 Docker의 Redis는 둘 다 되지 않으므로 `redis-server --user tersewatch …` 실행 인자로 주세요(파일의 예시 참고).
 
 **`maxmemory 0`(무제한, 직접 설치한 Redis의 기본값)**: 한도가 없으므로 `redis.memory_usage_percent`를 보고하지 않고, 처음 확인할 때 Warn 로그 `redis maxmemory is 0 (unlimited): redis.memory_usage_percent is not reported; set maxmemory or alert on redis.used_memory`를 한 번 남깁니다. 이 경우 `redis.memory_usage_percent` 룰은 발화하지 않으니 `maxmemory`를 설정하거나 `redis.used_memory`(바이트)에 룰을 거세요.
 
@@ -358,15 +379,15 @@ sudo -u tersewatch /usr/local/bin/tersewatch deploy-mark \
 
 그룹에서 `/mute@다른봇`처럼 다른 봇을 지정한 명령은 무시합니다. 봇은 시작할 때 `getMe`로 자기 username(대소문자 무시)과 privacy mode를 확인합니다. 네트워크가 아직 올라오지 않아 실패하면 그동안 `@`가 붙지 않은 명령만 받고, 이후 폴링이 성공할 때 다시 확인합니다(15초에서 두 배씩 최대 5분 간격). 채널 이름으로 보낸 메시지(`sender_chat`), 연결된 채널에서 토론 그룹으로 자동 전달된 게시물(`is_automatic_forward`, Telegram 서비스 계정 777000)은 `allowed_user_ids` 설정과 관계없이 무시합니다. 익명 관리자로 보낸 메시지도 여기에 해당하므로 명령은 본인 계정으로 보내야 합니다.
 
-음소거 중에도 탐지·증거 저장·인시던트 기록은 계속되며, 새 인시던트의 1차 알림·리마인더·조기 경보 발송만 멈춥니다(이미 1차 알림이 나간 인시던트의 복구 메시지는 아래처럼 항상 보냅니다). 봇 답장, 이미 보낸 메시지의 AI 분석 덧붙이기, 아침 리포트는 음소거되지 않습니다.
+음소거 중에도 탐지·증거 저장·인시던트 기록은 계속되며, 새 인시던트의 1차 알림·심각 전환 알림·리마인더·조기 경보 발송만 멈춥니다(이미 1차 알림이 나간 인시던트의 복구 메시지는 아래처럼 항상 보냅니다). 봇 답장, 이미 보낸 메시지의 AI 분석 덧붙이기, 아침 리포트는 음소거되지 않습니다.
 
 #### 대상별 음소거
 
-- 인시던트의 첫 알림·리마인더는 전체 음소거 중이거나 **root cause 대상**이 음소거돼 있으면 보내지 않습니다. 판단은 보내는 순간의 root cause로 합니다(감지 직후 root cause가 재지정되면 새 root cause 기준). 첫 알림을 보내지 않은 인시던트는 AI 자동 분석·후속 메시지도 없습니다(이미 보낸 메시지의 수정은 전체 음소거와 같이 계속됨). 영향(impact) 대상만 음소거된 경우에는 막지 않습니다. 예: `terselog`를 음소거해도 `root cause: main-db / impact: terselog` 인시던트는 그대로 알립니다.
+- 인시던트의 첫 알림·심각 전환 알림·리마인더는 전체 음소거 중이거나 **root cause 대상**이 음소거돼 있으면 보내지 않습니다. 판단은 보내는 순간의 root cause로 합니다(감지 직후 root cause가 재지정되면 새 root cause 기준). 첫 알림을 보내지 않은 인시던트는 AI 자동 분석·후속 메시지도 없습니다(이미 보낸 메시지의 수정은 전체 음소거와 같이 계속됨). 영향(impact) 대상만 음소거된 경우에는 막지 않습니다. 예: `terselog`를 음소거해도 `root cause: main-db / impact: terselog` 인시던트는 그대로 알립니다.
 - 음소거된 대상의 조기 경보도 보내지 않습니다.
 - **음소거 중 생긴 인시던트**(1차 알림 보류): 인시던트는 기록되고 `/status`·`/incident`에 보입니다. 인시던트가 열려 있는 동안 음소거가 끝나면(만료, `/unmute`, `/unmute <대상>`) 늦어도 1분 안에, 또는 다음 리마인더 회차에 **1차 알림 전체**(증거·평소 값·AI 분석 포함, 이후 수정·복구 답장 대상)를 보냅니다. 끝내 전달되지 않고 복구되면 리마인더도 복구 메시지도 보내지 않습니다. 재시작하면 음소거가 풀리므로, 1차 알림이 전달되지 않은 채 복원된 인시던트는 알림이 다시 확인되면 1차 알림을 보냅니다.
 - **1차 알림 전송 실패**: 모든 채널에서 실패하면(429, 5xx, 네트워크 오류) 인시던트가 열려 있는 동안 1분, 2분 뒤, 그 뒤로는 5분마다 **1차 알림 전체**를 다시 보냅니다(`first alert not delivered to any channel; will retry` 경고 로그). 전달되면 AI 분석도 그때 시작합니다. 끝내 전달되지 않고 복구되면 리마인더도 복구 메시지도 보내지 않습니다. 이미 보낸 메시지의 수정(AI 분석 덧붙이기, 영향 대상 추가 등)이 실패해도 같은 간격으로 다시 수정하며, 메시지가 삭제된 경우처럼 Telegram이 400으로 거절한 수정은 다시 시도하지 않습니다.
-- **복구는 항상 마무리**: 1차 알림이 한 번이라도 전달된 인시던트의 복구 메시지는 그 뒤 전체 음소거나 root cause 대상 음소거가 걸려도 보냅니다. 음소거는 새 알림과 리마인더만 보류합니다.
+- **복구는 항상 마무리**: 1차 알림이 한 번이라도 전달된 인시던트의 복구 메시지는 그 뒤 전체 음소거나 root cause 대상 음소거가 걸려도 보냅니다. 음소거는 새 알림, 심각 전환 알림, 리마인더만 보류합니다.
 - 종료 시각은 `report.timezone`(없으면 데몬 로컬 시간대)으로 표시하고, `/status` 맨 위에 `🔕 전체 음소거 ~14:30`, `🔕 main-db ~15:00`처럼 보입니다(오늘이 아니면 `12-21 15:00`).
 - 음소거는 메모리에만 있어 **재시작하면 모두 풀립니다**. 만료된 음소거는 조회할 때 정리됩니다.
 

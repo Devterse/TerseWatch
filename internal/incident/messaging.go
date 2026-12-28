@@ -196,7 +196,8 @@ func (m *Manager) decideFirstLocked(st *state) bool {
 
 // heldCheckEvery is how often the delivery loop runs: held first alerts are
 // re-checked against the mute (besides every reminder slot), and first
-// alerts / edits that failed are retried once their backoff is due.
+// alerts / edits / escalations that failed are retried once their backoff is
+// due.
 const heldCheckEvery = time.Minute
 
 // startHeldLoopLocked starts the manager-level delivery loop unless it runs.
@@ -212,8 +213,8 @@ func (m *Manager) startHeldLoopLocked() {
 
 // runHeldLoop wakes every heldCheckEvery and kicks the ioWorker of every
 // open incident whose first alert is held, whose failed first alert is due
-// for a retry (both queue a release check) or whose failed edit is due. It
-// ends when no open incident needs it (the next hold or failure starts it
+// for a retry (both queue a release check), whose failed edit is due or whose
+// escalation was muted or failed. It ends when no open incident needs it (the next hold or failure starts it
 // again) or on Shutdown. One goroutine for the whole manager, tracked by
 // sweepWG.
 func (m *Manager) runHeldLoop() {
@@ -233,7 +234,8 @@ func (m *Manager) runHeldLoop() {
 		pending := false
 		for _, lid := range m.sortedLIDs() {
 			st := m.open[lid]
-			if !st.msgs.undelivered() && !st.msgs.editFailed {
+			escalate := escalationPendingLocked(st)
+			if !st.msgs.undelivered() && !st.msgs.editFailed && !escalate {
 				continue
 			}
 			pending = true
@@ -244,6 +246,9 @@ func (m *Manager) runHeldLoop() {
 			}
 			if st.msgs.editFailed && !now.Before(st.msgs.editRetryAt) {
 				kick = true // pushEdits runs on every worker pass
+			}
+			if escalate && !now.Before(st.msgs.escalationRetryAt) {
+				kick = true // so does escalate
 			}
 			if kick {
 				due = append(due, st)
@@ -316,6 +321,7 @@ func (m *Manager) sendFirst(st *state) bool {
 	m.mu.Lock()
 	text := m.compose(st)
 	id := st.inc.ID
+	st.msgs.announced = firingSeverityLocked(st)
 	m.mu.Unlock()
 	refs, sentTo := m.sendAll(context.Background(), domain.AlertMessage{Kind: domain.MsgIncident, IncidentID: id, Text: text})
 	m.mu.Lock()
@@ -405,8 +411,8 @@ type chatLister interface {
 // it was delivered (AlertMessage.ChatID/ReplyTo from the tracked refs);
 // notifiers without tracked refs get a plain Send, and configured chats of a
 // chatLister without a ref (first send failed there) get a plain message to
-// that chat.
-func (m *Manager) sendReplies(inc domain.Incident, kind domain.MessageKind, text string) {
+// that chat. It reports whether any of them was delivered.
+func (m *Manager) sendReplies(inc domain.Incident, kind domain.MessageKind, text string) bool {
 	byChannel := map[string][]domain.MessageRef{}
 	for _, r := range inc.Messages {
 		byChannel[r.Channel] = append(byChannel[r.Channel], r)
@@ -437,7 +443,7 @@ func (m *Manager) sendReplies(inc domain.Incident, kind domain.MessageKind, text
 			}
 		}
 	}
-	m.deliver(context.Background(), jobs)
+	return slices.ContainsFunc(m.deliver(context.Background(), jobs), func(o outcome) bool { return o.delivered })
 }
 
 // compose renders the current first-alert text of st. Caller holds m.mu.

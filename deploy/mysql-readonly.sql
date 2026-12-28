@@ -22,15 +22,20 @@
 -- MAX_USER_CONNECTIONS 2 backs up the collector's own pool cap (max_conns 1..2).
 --
 -- Replace CHANGE_ME, then: mysql -u root -p < mysql-readonly.sql
--- The host part must match how TerseWatch connects: DSN tcp(127.0.0.1:3306)
--- authenticates as 'tersewatch'@'127.0.0.1'; a unix socket DSN as 'tersewatch'@'localhost'.
+--
+-- The host part is the address the server sees, not the one in the DSN:
+--   server in Docker, port published on 127.0.0.1 : the Docker network's gateway
+--       (172.x.0.1, assigned by Docker), so '127.0.0.1' is refused. '%' is used
+--       here; what keeps others out is publishing the port on 127.0.0.1 only.
+--   server installed on the host                  : replace '%' with '127.0.0.1'
+--       ('localhost' for a unix socket DSN).
 
-CREATE USER 'tersewatch'@'127.0.0.1'
+CREATE USER 'tersewatch'@'%'
   IDENTIFIED BY 'CHANGE_ME'
   WITH MAX_USER_CONNECTIONS 2;
 
-GRANT PROCESS ON *.* TO 'tersewatch'@'127.0.0.1';
-GRANT SELECT ON performance_schema.* TO 'tersewatch'@'127.0.0.1';
+GRANT PROCESS ON *.* TO 'tersewatch'@'%';
+GRANT SELECT ON performance_schema.* TO 'tersewatch'@'%';
 
 -- Matching DSN for /etc/tersewatch/tersewatch.env:
 --   MAIN_DB_DSN=tersewatch:CHANGE_ME@tcp(127.0.0.1:3306)/

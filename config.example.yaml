@@ -1,8 +1,10 @@
-# TerseWatch example configuration.
+# TerseWatch example configuration: the TerseLog production server
+# (deploy/compose.prod.yml of Devterse/TerseLog; its docs/deploy.md has the
+# setup steps). For another service change names, ports and URLs.
 # Secrets are NEVER written here: only the names of environment variables.
 #   TERSEWATCH_TELEGRAM_TOKEN  (required)  Telegram bot token
 #   ANTHROPIC_API_KEY          (optional)  enables AI root-cause analysis
-#   MAIN_DB_DSN, CACHE_REDIS_PASSWORD, HEALTHCHECK_URL (per targets below)
+#   MAIN_DB_DSN, CACHE_REDIS_USERNAME, CACHE_REDIS_PASSWORD, HEALTHCHECK_URL (per targets below)
 # Every *_env named below must be set, except heartbeat.url_env (unset = no
 # heartbeat, with a warning) and ai.api_key_env (unset = AI off).
 #   tersewatch check-config -config config.yaml   # all config/env problems at once, no network
@@ -57,15 +59,17 @@ heartbeat:
 
 change:
   deploy_marker_file: /var/lib/tersewatch/deploy-markers.jsonl
-  watch_files:
-    - target: terselog
-      path: /etc/terselog/application.yml
+  # Files whose mtime change is recorded as config_change (contents are never
+  # read). Must be reachable by the tersewatch user; the systemd unit hides /home.
+  # watch_files:
+  #   - target: terselog
+  #     path: /etc/terselog/application.yml
 
 targets:
   - name: host
     type: host
     host:
-      disk_paths: ["/", "/var"]
+      disk_paths: ["/"] # add mount points of other disks
 
   - name: main-db
     type: mysql
@@ -77,6 +81,7 @@ targets:
     type: redis
     redis:
       addr: 127.0.0.1:6379
+      username_env: CACHE_REDIS_USERNAME
       password_env: CACHE_REDIS_PASSWORD
       max_conns: 2 # one connection reserved for liveness
       scan_sample: 100
@@ -85,16 +90,27 @@ targets:
     type: http
     depends_on: [main-db, cache]
     http:
-      url: http://127.0.0.1:8080/actuator/health
-      actuator_base: http://127.0.0.1:8080/actuator
+      # The Actuator port (management.server.port), not the application port.
+      url: http://127.0.0.1:8081/actuator/health
+      actuator_base: http://127.0.0.1:8081/actuator
+
+  - name: public # what a visitor sees: DNS, reverse proxy, certificate, app
+    type: http
+    depends_on: [terselog]
+    http:
+      url: https://api.terselog.com/api/v1/boards
 
   - name: containers
     type: docker
     docker:
       host: tcp://127.0.0.1:2375 # GET-only docker-socket-proxy
-      containers: [terselog-app]
+      # Container names as in `docker ps` (compose: <project>-<service>-1).
+      containers: [terselog-prod-app-1, terselog-prod-mariadb-1, terselog-prod-redis-1, terselog-prod-caddy-1]
       target_map: # unmapped containers are attributed to this docker target ("containers")
-        terselog-app: terselog
+        terselog-prod-app-1: terselog
+        terselog-prod-mariadb-1: main-db
+        terselog-prod-redis-1: cache
+        terselog-prod-caddy-1: public
 
   - name: terselog-log
     type: log
@@ -109,6 +125,33 @@ rules:
     op: "=="
     value: 0
     for: 30s
+  - name: container_down
+    target: "*"
+    metric: docker.up
+    op: "=="
+    value: 0
+    for: 30s
+  # docker.restart_streak = restarts of a container with less than 10 minutes
+  # between them (0 again after 10 quiet minutes). A crash loop is up again
+  # before target_down's 30s, so only this rule sees it.
+  - name: container_restarting
+    target: "*"
+    metric: docker.restart_streak
+    op: ">="
+    value: 3
+    for: 0s
+  - name: container_memory_high # % of the container's memory limit
+    target: "*"
+    metric: docker.mem_percent
+    op: ">"
+    value: 90
+    for: 2m
+  - name: host_memory_high
+    target: host
+    metric: mem.used_percent
+    op: ">"
+    value: 90
+    for: 2m
   - name: disk_almost_full
     target: host
     metric: disk.used_percent
@@ -121,12 +164,20 @@ rules:
     op: ">"
     value: 85
     for: 2m
-  - name: redis_memory_high
-    target: cache
-    metric: redis.memory_usage_percent
+  - name: db_pool_waiting # requests waiting for a database connection
+    target: terselog
+    metric: hikaricp.connections.pending
     op: ">"
-    value: 90
-    for: 2m
+    value: 0
+    for: 30s
+  # Needs maxmemory set in Redis. TerseLog's Redis has none (its container
+  # limit is watched by container_memory_high instead).
+  # - name: redis_memory_high
+  #   target: cache
+  #   metric: redis.memory_usage_percent
+  #   op: ">"
+  #   value: 90
+  #   for: 2m
   # log.errors = matching error lines in the last minute (60s sliding window,
   # independent of the poll interval); log.errors_poll = lines in one poll.
   - name: app_errors # errors in the last minute > 10, sustained for 1m

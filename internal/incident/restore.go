@@ -43,6 +43,7 @@ func (m *Manager) Restore(ctx context.Context) error {
 		st.ctx.ic = ic
 		st.ctx.ready = true
 		st.msgs.first = firstDelivered
+		st.msgs.announced = firingSeverityLocked(st)
 		st.ai.schedGen = 0 // already analysed (or not) before the restart
 		if len(inc.Messages) == 0 && m.allEditable() {
 			// No ref although every channel tracks its messages: the
@@ -106,6 +107,7 @@ func (m *Manager) ReconcileRestored(ctx context.Context) {
 			continue
 		}
 		st.version++
+		st.rearmEscalationLocked()
 		if len(st.active) == 0 {
 			st.inc.Status = domain.IncidentResolved
 			st.inc.ResolvedAt = &now

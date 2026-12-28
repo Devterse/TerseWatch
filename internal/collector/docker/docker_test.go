@@ -615,3 +615,45 @@ func TestDownUpDeployReportsImageChange(t *testing.T) {
 		t.Fatalf("absent map leaks: %d", n)
 	}
 }
+
+// A crash loop shows in docker.restart_streak although the container is
+// running at every sample; it holds while the loop goes on, falls back to 0
+// after 10 quiet minutes, and a redeploy is not a restart.
+func TestRestartStreak(t *testing.T) {
+	d, srv := newDaemon(t)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clk := &clock{t: start}
+	ts, err := New(target(srv.URL, "terselog-app"), config.Intervals{}, nil, withClock(clk.now), WithLogger(discard()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ts.Close()
+	step := func(after time.Duration, id string, count int, startedAt string, want float64) {
+		t.Helper()
+		clk.t = start.Add(after)
+		d.mu.Lock()
+		d.list[0].ID = id
+		d.inspect[id] = inspectOf(id, "terselog-app", "terselog:v1.4.1", "sha256:1111111111111111", count, startedAt, true, "healthy")
+		d.stats[id] = statsOf(1_500, 12_000, 2, 600, 100, 1000)
+		d.mu.Unlock()
+		r, err := ts.Collectors[1].Collector.Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, ok := metricsFor(r.Metrics, "terselog-app")["docker.restart_streak"]
+		if !ok || m.Value != want || m.Target != "terselog" {
+			t.Fatalf("at +%v: %+v, want %v", after, m, want)
+		}
+	}
+	step(0, "aaa", 7, "2026-01-01T00:00:00Z", 0) // restarts before TerseWatch started
+	step(1*time.Minute, "aaa", 8, "s1", 1)
+	step(2*time.Minute, "aaa", 10, "s2", 3) // two within one tick
+	step(3*time.Minute, "aaa", 10, "s3", 4) // docker restart: only StartedAt moves
+	step(7*time.Minute, "aaa", 11, "s4", 5)
+	step(12*time.Minute, "aaa", 12, "s5", 6) // a slow loop must not drop below a threshold
+	step(17*time.Minute, "aaa", 13, "s6", 7)
+	step(18*time.Minute, "bbb", 0, "s7", 7) // recreated by a deploy
+	step(26*time.Minute+59*time.Second, "bbb", 0, "s7", 7)
+	step(27*time.Minute, "bbb", 0, "s7", 0)
+	step(60*time.Minute, "bbb", 5, "s8", 1) // not observed for a while: spacing unknown
+}
