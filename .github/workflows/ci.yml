@@ -64,6 +64,7 @@ jobs:
         env:
           TERSEWATCH_TELEGRAM_TOKEN: "123456:ci-fake-token"
           MAIN_DB_DSN: "ci:ci-test-only@tcp(127.0.0.1:3306)/"
+          CACHE_REDIS_USERNAME: tersewatch
           CACHE_REDIS_PASSWORD: ci-test-only
         run: |
           ./bin/tersewatch -version | grep -q "ci-${GITHUB_SHA::7}"
