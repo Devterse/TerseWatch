@@ -352,11 +352,16 @@ func (c *components) shutdown() {
 	}
 }
 
+// resultSaver is the part of the store the collector sink uses.
+type resultSaver interface {
+	SaveResult(ctx context.Context, r domain.CollectResult) error
+}
+
 // newSink returns the scheduler sink: persist, update status, evaluate rules
 // and hand alert transitions to the incident manager. It is called
 // concurrently by the scheduler; each step is isolated so a storage failure
 // never blocks alerting.
-func newSink(store domain.Store, engine *rule.Engine, manager *incident.Manager, status *statusTracker, logger *slog.Logger) func(context.Context, domain.CollectResult) {
+func newSink(store resultSaver, engine *rule.Engine, manager *incident.Manager, status *statusTracker, logger *slog.Logger) func(context.Context, domain.CollectResult) {
 	return func(ctx context.Context, r domain.CollectResult) {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 		if err := store.SaveResult(sctx, r); err != nil {
@@ -456,7 +461,7 @@ func reportLocation(tz string) (*time.Location, error) {
 
 // sendReport builds and sends the morning health report. now is already in
 // the report timezone (see reportLocation).
-func sendReport(ctx context.Context, store domain.Store, n domain.Notifier, targets []config.Target, trend []config.Rule, now time.Time, logger *slog.Logger) {
+func sendReport(ctx context.Context, store notify.ReportStore, n domain.Notifier, targets []config.Target, trend []config.Rule, now time.Time, logger *slog.Logger) {
 	rctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	text, err := notify.BuildReport(rctx, store, targets, trend, now)

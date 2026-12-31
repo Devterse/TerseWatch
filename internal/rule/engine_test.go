@@ -264,21 +264,6 @@ func TestEngineWildcardAndLabels(t *testing.T) {
 	}
 }
 
-func TestTrendRules(t *testing.T) {
-	e := NewEngine([]config.Rule{
-		{Name: "a", Metric: "x", Kind: config.RuleKindThreshold},
-		{Name: "b", Metric: "disk", Kind: config.RuleKindTrend},
-	}, nil)
-	tr := e.TrendRules()
-	if len(tr) != 1 || tr[0].Name != "b" {
-		t.Fatalf("trend rules = %+v", tr)
-	}
-	tr[0].Name = "mutated"
-	if e.TrendRules()[0].Name != "b" {
-		t.Fatal("TrendRules must return a copy")
-	}
-}
-
 func TestEngineConcurrent(t *testing.T) {
 	clk := &fakeClock{t: start}
 	e := NewEngine([]config.Rule{{Name: "r", Target: "*", Metric: "v", Op: ">", Value: 0, Severity: "warning"}}, clk.Now)

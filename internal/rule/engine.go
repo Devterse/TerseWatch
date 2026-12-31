@@ -95,7 +95,6 @@ type targetState struct {
 type Engine struct {
 	now   func() time.Time
 	rules []config.Rule // threshold rules
-	trend []config.Rule
 
 	mu        sync.Mutex
 	states    map[string]*state
@@ -103,26 +102,20 @@ type Engine struct {
 	lastSweep time.Time
 }
 
-// NewEngine builds an engine. Rules of kind "trend" are kept aside for the
-// early-warning report (TrendRules) and never produce AlertEvents. A nil now
-// uses time.Now.
+// NewEngine builds an engine. Rules of kind "trend" are left out: they belong
+// to the early warnings and the morning report (config.TrendRules) and never
+// produce AlertEvents. A nil now uses time.Now.
 func NewEngine(rules []config.Rule, now func() time.Time) *Engine {
 	if now == nil {
 		now = time.Now
 	}
 	e := &Engine{now: now, states: map[string]*state{}, targets: map[string]*targetState{}}
-	e.trend = config.TrendRules(rules)
 	for _, r := range rules {
 		if !r.IsTrend() {
 			e.rules = append(e.rules, r)
 		}
 	}
 	return e
-}
-
-// TrendRules returns a copy of the trend (early-warning) rules.
-func (e *Engine) TrendRules() []config.Rule {
-	return append([]config.Rule(nil), e.trend...)
 }
 
 // Rising reports the direction a trend rule watches: true when the value
