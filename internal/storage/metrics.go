@@ -22,12 +22,13 @@ import (
 // event equal to a stored one (same target, kind, at and detail) is not
 // stored again, so replayed events (deploy marks re-read after a restart)
 // never duplicate. At most 200 log lines per result are stored and each
-// message is truncated to 4 KiB.
+// message is truncated to 4 KiB. An empty result (CollectResult.Empty) never
+// touches the database.
 func (s *SQLite) SaveResult(ctx context.Context, r domain.CollectResult) error {
 	ctx, cancel := withTimeout(ctx, defaultOpTimeout)
 	defer cancel()
 
-	if WritesNothing(r) {
+	if r.Empty() {
 		return nil
 	}
 	metrics := resultMetrics(r)
@@ -58,14 +59,6 @@ func (s *SQLite) SaveResult(ctx context.Context, r domain.CollectResult) error {
 
 // resultMetrics returns r.Metrics plus, when r.Up is set, the domain.MetricUp
 // sample (1 = up, 0 = down). r.Metrics is never modified.
-// WritesNothing reports whether SaveResult returns early for r without
-// touching the database: no metrics, no up flag (stored as the up metric), no
-// change events and no logs. It is the one definition of an "empty result";
-// callers that must agree with SaveResult (self-health counting writes,
-// the collector scheduler dropping empty late results) should use it rather
-// than mirror it.
-func WritesNothing(r domain.CollectResult) bool { return r.Empty() }
-
 func resultMetrics(r domain.CollectResult) []domain.Metric {
 	if r.Up == nil {
 		return r.Metrics

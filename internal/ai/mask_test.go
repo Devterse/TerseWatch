@@ -17,6 +17,21 @@ func TestMaskTable(t *testing.T) {
 		want    []string // must appear in output
 		noTouch bool     // output must equal input
 	}{
+		{name: "json secret with separators", in: `{"password":"p&qq,zz;x}y","user":"a"}`, gone: []string{"qq", "zz", "x}y"}, want: []string{`"password":"<redacted>","user":"a"`}},
+		{name: "json secret with escaped quote", in: `{"password":"ab\"cdef", "user":"a"}`, gone: []string{"cdef"}, want: []string{`"user":"a"`}},
+		{name: "escaped json secret", in: `msg="body {\"password\":\"s3c ret\",\"id\":1}"`, gone: []string{"s3c", "ret\\"}, want: []string{`\"id\":1`}},
+		{name: "quoted secret with space", in: `secret="hello world" host=db`, gone: []string{"hello", "world"}, want: []string{"host=db"}},
+		{name: "quoted secret cut off", in: "password=\"abc def\nnext line", gone: []string{"abc", "def"}, want: []string{"next line"}},
+		{name: "kv secret with quote and separators", in: "password=ab'cd&ef,gh host=db", gone: []string{"ab", "cd", "ef", "gh"}, want: []string{"host=db"}},
+		{name: "kv secret starting with bracket", in: "password=<S3cret host=db", gone: []string{"S3cret"}},
+		{name: "kv secret around a masked token", in: "password=ghp_abcdefghijklmnopqrstuvwx.tail host=db", gone: []string{"tail"}, want: []string{"host=db"}},
+		{name: "cli quoted password", in: `mysql --password "Two Words" -h db`, gone: []string{"Two", "Words"}, want: []string{"-h db"}},
+		{name: "cli short quoted password", in: `mysql -p'Two Words' -h db`, gone: []string{"Two", "Words"}, want: []string{"-h db"}},
+		{name: "redis url slash in password", in: "redis://:p/w0rd@cache:6379/0", gone: []string{"p/w0rd"}, want: []string{"redis://<redacted>@cache:6379/0"}},
+		{name: "url at sign in password", in: "mysql://app:pw@123@db/app", gone: []string{"pw@", "123"}, want: []string{"mysql://<redacted>@db/app"}},
+		{name: "http port and path kept", in: "GET http://web:8080/u/kim@example.com 500", gone: []string{"kim@example.com"}, want: []string{"http://web:8080/u/<email>"}},
+		{name: "go dsn slash and at in password", in: "u:p/w@x1@tcp(db:3306)/x", gone: []string{"p/w", "x1"}, want: []string{"u:<redacted>@tcp(db:3306)/x"}},
+		{name: "duplicate entry value", in: "Duplicate entry '홍'길동' for key 'uk_nickname'", gone: []string{"홍", "길동"}, want: []string{"for key 'uk_nickname'"}},
 		{name: "email", in: "user kim.cs@example.co.kr failed login", gone: []string{"kim.cs@example.co.kr"}, want: []string{"<email>"}},
 		{name: "ipv4 private", in: "connect to 10.0.3.15:3306 refused", gone: []string{"10.0.3.15"}, want: []string{"<ip>:3306"}},
 		{name: "ipv4 public", in: "from 203.0.113.9", gone: []string{"203.0.113.9"}},
@@ -78,6 +93,9 @@ func TestMaskTable(t *testing.T) {
 			got := m.Mask(tc.in)
 			if tc.noTouch && got != tc.in {
 				t.Fatalf("expected unchanged\n in: %q\nout: %q", tc.in, got)
+			}
+			if again := m.Mask(got); again != got {
+				t.Errorf("not idempotent:\n once: %q\ntwice: %q", got, again)
 			}
 			for _, g := range tc.gone {
 				if strings.Contains(got, g) {

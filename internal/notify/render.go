@@ -439,18 +439,45 @@ func RenderAnalysis(a domain.Analysis) string {
 	return textutil.Truncate(strings.TrimRight(b.String(), "\n"), maxAnalysisRunes)
 }
 
-// RenderRecovery renders the recovery notice. Without a resolution note it
-// asks the user to record one with /resolve.
+// RenderRecovery renders the recovery notice. It names the alerts that were
+// cleared only because their series stopped being reported. Without a
+// resolution note it asks the user to record one with /resolve.
 func RenderRecovery(inc domain.Incident, hasResolution bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "✅ 복구 #%d — %s", inc.ID, RootImpactLine(inc))
 	if inc.ResolvedAt != nil && !inc.StartedAt.IsZero() {
 		fmt.Fprintf(&b, "\n지속 시간: %s", FormatDuration(inc.ResolvedAt.Sub(inc.StartedAt)))
 	}
+	if cleared := noDataAlerts(inc.Alerts); len(cleared) > 0 {
+		fmt.Fprintf(&b, "\n⚠️ 데이터 없음으로 해제: %s — 값이 더 들어오지 않아 해제했으며, 실제로 복구됐는지는 확인하지 못했습니다", strings.Join(cleared, ", "))
+	}
 	if !hasResolution {
 		fmt.Fprintf(&b, "\n해결 방법을 남겨 주세요: /resolve %d <메모>", inc.ID)
 	}
 	return b.String()
+}
+
+// maxNoDataAlerts bounds the alerts named in the no-data line of a recovery.
+const maxNoDataAlerts = 5
+
+// noDataAlerts names ("rule(target{labels})") the alerts resolved by missing
+// data, at most maxNoDataAlerts plus a count of the rest.
+func noDataAlerts(alerts []domain.AlertEvent) []string {
+	var out []string
+	rest := 0
+	for _, a := range alerts {
+		switch {
+		case a.State != domain.AlertResolved || !a.NoData:
+		case len(out) == maxNoDataAlerts:
+			rest++
+		default:
+			out = append(out, a.Rule+"("+a.Target+FormatLabels(a.Labels)+")")
+		}
+	}
+	if rest > 0 {
+		out = append(out, fmt.Sprintf("외 %d건", rest))
+	}
+	return out
 }
 
 // RenderEvidence lists stored evidence items (for /incident when AI is

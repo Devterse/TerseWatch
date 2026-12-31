@@ -106,6 +106,25 @@ targets:
 rules:
   - {name: r, target: a, metric: m, op: "=~", value: 1}
 `, "invalid op"},
+		{"duplicate rule name", `
+targets:
+  - {name: a, type: host}
+rules:
+  - {name: disk, target: a, metric: m, op: ">", value: 80}
+  - {name: disk, target: a, metric: m, op: ">", value: 90}
+`, `duplicate rule name "disk"`},
+		{"negative for", `
+targets:
+  - {name: a, type: host}
+rules:
+  - {name: r, target: a, metric: m, op: ">", value: 1, for: -5m}
+`, "negative"},
+		{"negative within", `
+targets:
+  - {name: a, type: host}
+rules:
+  - {name: r, target: a, metric: m, op: ">", value: 1, kind: trend, within: -1h}
+`, "negative"},
 		{"rule unknown target", `
 rules:
   - {name: r, target: nope, metric: m, op: ">", value: 1}

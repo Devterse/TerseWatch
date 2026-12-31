@@ -202,7 +202,7 @@ func TestRollupNoClampOnNormalTicks(t *testing.T) {
 	}
 }
 
-func TestWritesNothing(t *testing.T) {
+func TestEmptyResultWritesNothing(t *testing.T) {
 	up := true
 	cases := []struct {
 		r    domain.CollectResult
@@ -215,8 +215,8 @@ func TestWritesNothing(t *testing.T) {
 		{domain.CollectResult{Logs: make([]domain.LogEvent, 1)}, false},
 	}
 	for i, c := range cases {
-		if got := WritesNothing(c.r); got != c.want {
-			t.Errorf("case %d: WritesNothing = %v, want %v", i, got, c.want)
+		if got := c.r.Empty(); got != c.want {
+			t.Errorf("case %d: Empty = %v, want %v", i, got, c.want)
 		}
 	}
 	// SaveResult agrees: an empty result leaves the database untouched.

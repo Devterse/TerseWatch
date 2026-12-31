@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,24 @@ func TestRenderRecovery(t *testing.T) {
 	}
 	if strings.Contains(RenderRecovery(inc, true), "/resolve") {
 		t.Error("hint must be omitted when a note exists")
+	}
+}
+
+func TestRenderRecoveryNoData(t *testing.T) {
+	cleared := domain.AlertEvent{State: domain.AlertResolved, Rule: "disk_full", Target: "web", Labels: map[string]string{"path": "/data"}, NoData: true}
+	recovered := domain.AlertEvent{State: domain.AlertResolved, Rule: "cpu_high", Target: "web"}
+
+	got := RenderRecovery(domain.Incident{ID: 7, RootCause: "web", Alerts: []domain.AlertEvent{cleared, recovered}}, false)
+	if !strings.Contains(got, "데이터 없음으로 해제: disk_full(web{path=/data}) —") {
+		t.Errorf("no-data alert not named in %s", got)
+	}
+	if got := RenderRecovery(domain.Incident{ID: 7, RootCause: "web", Alerts: []domain.AlertEvent{recovered}}, false); strings.Contains(got, "데이터 없음") {
+		t.Errorf("real recovery marked as no data: %s", got)
+	}
+
+	many := slices.Repeat([]domain.AlertEvent{cleared}, maxNoDataAlerts+2)
+	if got := RenderRecovery(domain.Incident{ID: 7, RootCause: "web", Alerts: many}, false); !strings.Contains(got, "외 2건") || strings.Count(got, "disk_full") != maxNoDataAlerts {
+		t.Errorf("list not bounded: %s", got)
 	}
 }
 

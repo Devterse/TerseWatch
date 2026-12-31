@@ -496,9 +496,19 @@ func (c *Config) Validate() error {
 		}
 	}
 	ops := map[string]bool{">": true, ">=": true, "<": true, "<=": true, "==": true, "!=": true}
+	ruleNames := map[string]bool{}
 	for i, r := range c.Rules {
 		if r.Name == "" || r.Metric == "" {
 			errs = append(errs, fmt.Errorf("rules[%d]: name and metric are required", i))
+		}
+		// The rule engine keys its state by rule name, so two rules sharing a
+		// name would reset each other and neither would fire.
+		if r.Name != "" && ruleNames[r.Name] {
+			errs = append(errs, fmt.Errorf("duplicate rule name %q", r.Name))
+		}
+		ruleNames[r.Name] = true
+		if r.For < 0 || r.Within < 0 {
+			errs = append(errs, fmt.Errorf("rule %q: for and within must not be negative", r.Name))
 		}
 		if !ops[r.Op] {
 			errs = append(errs, fmt.Errorf("rule %q: invalid op %q", r.Name, r.Op))

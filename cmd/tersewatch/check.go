@@ -329,13 +329,13 @@ func (c *checker) reportTarget(rep *targetReport, observed observedSet) {
 		observed[rep.name] = rep.metrics
 	}
 	for _, f := range rep.failures {
-		c.line("FAIL", "%s: %s", label, f)
+		c.line("FAIL", "%s: %s%s", label, f, connLimitHint(f))
 	}
 	if rep.down {
 		c.line("FAIL", "%s: liveness check reports the target down", label)
 	}
 	if rep.snapErr != nil {
-		c.line("FAIL", "%s: snapshot: %v", label, rep.snapErr)
+		c.line("FAIL", "%s: snapshot: %v%s", label, rep.snapErr, connLimitHint(rep.snapErr.Error()))
 	}
 	if rep.collectors > 0 && rep.results == 0 && len(rep.failures) == 0 {
 		c.line("FAIL", "%s: no collector finished within the time limit", label)
@@ -351,6 +351,16 @@ func (c *checker) reportTarget(rep *targetReport, observed observedSet) {
 		}
 		c.line("OK", "%s", msg)
 	}
+}
+
+// connLimitHint explains a refusal by the database account's own connection
+// limit (error 1226): the running daemon already holds up to max_conns of it,
+// so the target itself may be fine.
+func connLimitHint(msg string) string {
+	if !strings.Contains(msg, "max_user_connections") {
+		return ""
+	}
+	return " (the account's connection limit is used up, probably by the running daemon: raise MAX_USER_CONNECTIONS to 4 as in deploy/mysql-readonly.sql, or stop the daemon while checking)"
 }
 
 // checkRules warns about every rule metric that no matching target

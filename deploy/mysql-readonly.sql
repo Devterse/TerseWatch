@@ -19,7 +19,9 @@
 --   SELECT ON performance_schema: data_lock_waits / data_locks (MySQL 8; harmless elsewhere)
 --
 -- REPLICATION CLIENT is not needed (no replica status is collected).
--- MAX_USER_CONNECTIONS 2 backs up the collector's own pool cap (max_conns 1..2).
+-- MAX_USER_CONNECTIONS 4 backs up the collector's own pool cap (max_conns 1..2):
+-- 2 for the daemon and 2 for `tersewatch check` run while the daemon is up.
+-- An account created earlier with 2: ALTER USER 'tersewatch'@'%' WITH MAX_USER_CONNECTIONS 4;
 --
 -- Replace CHANGE_ME, then: mysql -u root -p < mysql-readonly.sql
 --
@@ -32,7 +34,7 @@
 
 CREATE USER 'tersewatch'@'%'
   IDENTIFIED BY 'CHANGE_ME'
-  WITH MAX_USER_CONNECTIONS 2;
+  WITH MAX_USER_CONNECTIONS 4;
 
 GRANT PROCESS ON *.* TO 'tersewatch'@'%';
 GRANT SELECT ON performance_schema.* TO 'tersewatch'@'%';
