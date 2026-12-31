@@ -265,6 +265,21 @@ func TestCheckReportsEveryProblem(t *testing.T) {
 	}
 }
 
+func TestCheckExplainsAccountConnectionLimit(t *testing.T) {
+	limit := errors.New("Error 1226 (42000): User 'tersewatch' has exceeded the 'max_user_connections' resource (current value: 2)")
+	ctors := fakeTargets(map[string]func() (domain.TargetSet, error){
+		"db": set("db", fakeSnap{err: limit}, &fakeCollector{target: "db", tier: domain.TierMetrics, err: limit}),
+	})
+	f := newCheckFixture(t, " []\n", ctors, 0)
+	out, err := f.run(t)
+	if err == nil {
+		t.Fatalf("connection limit not reported as a failure:\n%s", out)
+	}
+	if n := strings.Count(out, "probably by the running daemon"); n != 2 {
+		t.Errorf("hint shown %d times, want 2 (metrics, snapshot):\n%s", n, out)
+	}
+}
+
 func TestCheckTelegramBadToken(t *testing.T) {
 	ctors, _ := healthyTargets()
 	f := newCheckFixture(t, "", ctors, http.StatusOK)

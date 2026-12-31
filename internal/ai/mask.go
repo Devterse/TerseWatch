@@ -29,7 +29,7 @@ import (
 //     base64 body.
 //   - URLs with credentials: scheme://user:pass@host (also scheme://:pass@host,
 //     e.g. redis-cli -u redis://:pass@cache) -> scheme://<redacted>@host; Go
-//     MySQL DSNs user:pass@tcp(host)/db
+//     MySQL DSNs user:pass@tcp(host)/db. The password may hold a raw "@" or "/"
 //   - MySQL IDENTIFIED BY '...' (CREATE/ALTER USER), CLI flags
 //     (--password X, --password=X, --pass X, -pX, --requirepass X, ...),
 //     redis-cli -a X, Redis "AUTH [user] pass" commands and
@@ -40,7 +40,12 @@ import (
 //     Telegram bot tokens (123456789:AA...)
 //   - generic key/value secrets: password=, passwd=, pwd=, secret=, token=,
 //     api_key=, apikey=, access_key=, secret_access_key=, client_secret=,
-//     private_key=, session_id=, REDISCLI_AUTH= (also JSON "password": "...")
+//     private_key=, session_id=, REDISCLI_AUTH= (also JSON "password": "...").
+//     A quoted value is masked up to its closing quote (or the end of the line
+//     when cut off), an unquoted one up to the next space or double quote:
+//     "&", "," and ";" may be part of a password, so what follows them is
+//     masked too
+//   - the value in MySQL "Duplicate entry '...' for key" errors (user data)
 //   - email addresses
 //   - Korean resident registration numbers (주민등록번호, YYMMDD-[1-8]NNNNNN)
 //   - credit-card-like numbers (13-19 digits, Luhn-valid)
@@ -85,11 +90,13 @@ func replaceWith(tmpl string) func(*regexp.Regexp, string) string {
 }
 
 var (
-	reURLCreds   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^/\s:@'"]*(?::[^/\s@'"]*)?@`)
-	reGoDSN      = regexp.MustCompile(`([A-Za-z0-9_.\-]*):[^@\s/'"]*@((?:tcp|tcp6|unix|udp)\()`)
-	reIdentBy    = regexp.MustCompile(`(?i)(\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s+)?)('[^']*'|"[^"]*"|\S+)`)
-	reCLIFlag    = regexp.MustCompile(`(?i)(--?(?:password|passwd|pass|pwd|secret|token|api-key|apikey|auth|requirepass|masterauth)(?:\s+|=))(\S+)`)
-	reShortP     = regexp.MustCompile(`(^|\s)-p([^\s\-]\S*)`)
+	reURLCreds   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^/\s:@'"]*(?::[^/\s'"]*)?@`)
+	reURLSlashPw = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^/\s:@'"]*:([^\s@'"]*/[^\s@'"]*)@`)
+	reHTTPPort   = regexp.MustCompile(`^(?i:https?|wss?)://[^/:]*:\d{1,5}/`)
+	reGoDSN      = regexp.MustCompile(`([A-Za-z0-9_.\-]*):[^\s'"]*@((?:tcp|tcp6|unix|udp)\()`)
+	reIdentBy    = regexp.MustCompile(`(?i)(\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s+)?)('[^']*'|"[^"]*"|<redacted>|\S+)`)
+	reCLIFlag    = regexp.MustCompile(`(?i)(--?(?:password|passwd|pass|pwd|secret|token|api-key|apikey|auth|requirepass|masterauth)(?:\s+|=))("[^"]*"|'[^']*'|<redacted>|\S+)`)
+	reShortP     = regexp.MustCompile(`(^|\s)-p("[^"]*"|'[^']*'|<redacted>|[^\s\-]\S*)`)
 	reRedisAuth  = regexp.MustCompile(`"?\bAUTH"?\s+\S+(?:\s+\S+)?`)
 	reRedisPass  = regexp.MustCompile(`(?i)\b(requirepass|masterauth)(\s+|\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)`)
 	reAuthHeader = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization\s*[:=]\s*)[^\n,;]+`)
@@ -99,17 +106,20 @@ var (
 	reAWSKey     = regexp.MustCompile(`\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b`)
 	reTokenPfx   = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9\-]{10,}|glpat-[A-Za-z0-9_\-]{16,})`)
 	reTelegram   = regexp.MustCompile(`\d{8,10}:[A-Za-z0-9_-]{35}\b`)
-	reKVSecret   = regexp.MustCompile(`(?i)((?:rediscli[_-]?auth|password|passwd|pwd|secret[_-]?access[_-]?key|client[_-]?secret|secret|access[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|session[_-]?id)["']?\s*[:=]\s*["']?)([^\s"'&,;}<>]+)`)
-	reEmail      = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	reRRN        = regexp.MustCompile(`\b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}\b`)
-	reCard       = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
-	rePhoneKR    = regexp.MustCompile(`\b0\d{1,2}[-. ]\d{3,4}[-. ]\d{4}\b`)
-	reMobileKR   = regexp.MustCompile(`\b01[016789]\d{7,8}\b`)
-	rePhoneIntl  = regexp.MustCompile(`\+\d{1,3}[-. ]?\(?\d{1,4}\)?(?:[-. ]?\d{2,4}){2,3}\b`)
-	reIPv4       = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`)
-	reIPv6Cand   = regexp.MustCompile(`[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*`)
-	reRedisCLIA  = regexp.MustCompile(`(\bredis-cli\b[^\n]*?\s-a\s+)([^\s<]\S*)`)
-	rePEM        = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[A-Za-z0-9+/=\s\\:,.⏎\-]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s\\:,.⏎]*)`)
+	reKVSecret   = regexp.MustCompile(`(?i)((?:rediscli[_-]?auth|password|passwd|pwd|secret[_-]?access[_-]?key|client[_-]?secret|secret|access[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|session[_-]?id)(?:\\?["'])?\s*[:=]\s*)(\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|"(?:[^"\\\n]|\\.)*"?|'[^'\n]*'?|[^\s"]+)`)
+	reDupEntry   = regexp.MustCompile(`(?i)(\bduplicate entry )'(?:[^\n]*?'( for key)|[^\n]*)`)
+	// rePlaceholder: a value an earlier rule (or an earlier pass) already masked.
+	rePlaceholder = regexp.MustCompile(`^\\?["']?<(?:redacted|token|jwt|aws-key|private-key)>\\?["']?$`)
+	reEmail       = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	reRRN         = regexp.MustCompile(`\b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}\b`)
+	reCard        = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
+	rePhoneKR     = regexp.MustCompile(`\b0\d{1,2}[-. ]\d{3,4}[-. ]\d{4}\b`)
+	reMobileKR    = regexp.MustCompile(`\b01[016789]\d{7,8}\b`)
+	rePhoneIntl   = regexp.MustCompile(`\+\d{1,3}[-. ]?\(?\d{1,4}\)?(?:[-. ]?\d{2,4}){2,3}\b`)
+	reIPv4        = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`)
+	reIPv6Cand    = regexp.MustCompile(`[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*`)
+	reRedisCLIA   = regexp.MustCompile(`(\bredis-cli\b[^\n]*?\s-a\s+)([^\s<]\S*)`)
+	rePEM         = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[A-Za-z0-9+/=\s\\:,.⏎\-]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s\\:,.⏎]*)`)
 	// reSQLStart finds the start of an SQL statement. Lower/mixed case needs
 	// the clause that makes it unambiguous (SELECT..FROM, UPDATE..SET,
 	// INSERT/REPLACE INTO, DELETE FROM) so English prose like "failed to
@@ -133,6 +143,7 @@ func NewMasker(extra []string) (*Masker, error) {
 		rules: []maskRule{
 			{rePEM, replaceWith(`<private-key>`)},
 			{reURLCreds, replaceWith(`${1}<redacted>@`)},
+			{reURLSlashPw, maskURLSlashPassword},
 			{reGoDSN, replaceWith(`${1}:<redacted>@${2}`)},
 			{reIdentBy, replaceWith(`${1}<redacted>`)},
 			{reCLIFlag, replaceWith(`${1}<redacted>`)},
@@ -147,7 +158,8 @@ func NewMasker(extra []string) (*Masker, error) {
 			{reAWSKey, replaceWith(`<aws-key>`)},
 			{reTokenPfx, replaceWith(`<token>`)},
 			{reTelegram, replaceWith(`<token>`)},
-			{reKVSecret, replaceWith(`${1}<redacted>`)},
+			{reKVSecret, maskKVSecret},
+			{reDupEntry, replaceWith(`${1}'?'${2}`)},
 			{reEmail, replaceWith(`<email>`)},
 			{reRRN, replaceWith(`<rrn>`)},
 			{reCard, maskCards},
@@ -280,6 +292,34 @@ func goQuotedEnd(s string, open int) (int, bool) {
 func maskSQLText(sql string) string {
 	sql = reSQLLiteral.ReplaceAllString(sql, "'?'")
 	return reSQLSensitiveNum.ReplaceAllString(sql, "${1}?")
+}
+
+// maskURLSlashPassword masks scheme://user:pass@ when pass holds a raw "/".
+// http://host:8080/path@x has the same shape, so a port on a web scheme is kept.
+func maskURLSlashPassword(re *regexp.Regexp, s string) string {
+	return re.ReplaceAllStringFunc(s, func(match string) string {
+		if reHTTPPort.MatchString(match) {
+			return match
+		}
+		return re.ReplaceAllString(match, `${1}<redacted>@`)
+	})
+}
+
+// maskKVSecret masks the value of a secret key and keeps its quotes.
+func maskKVSecret(re *regexp.Regexp, s string) string {
+	return re.ReplaceAllStringFunc(s, func(match string) string {
+		m := re.FindStringSubmatch(match)
+		key, val := m[1], m[2]
+		if rePlaceholder.MatchString(val) {
+			return match
+		}
+		for _, q := range []string{`\"`, `"`, `'`} {
+			if strings.HasPrefix(val, q) {
+				return key + q + "<redacted>" + q
+			}
+		}
+		return key + "<redacted>"
+	})
 }
 
 func maskCards(re *regexp.Regexp, s string) string {

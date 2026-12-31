@@ -110,7 +110,7 @@ go build -trimpath -ldflags='-s -w' -o bin/tersewatch ./cmd/tersewatch
 
 | 키 | 설명 |
 | --- | --- |
-| `name`, `metric` | 필수 |
+| `name`, `metric` | 필수. `name`은 룰마다 달라야 합니다(같은 이름이 있으면 설정 오류) |
 | `target` | 대상 이름 또는 `"*"`(그 메트릭이 있는 모든 대상) |
 | `op`, `value` | `>`, `>=`, `<`, `<=`, `==`, `!=` |
 | `for` | 조건이 이 시간 동안 지속돼야 발화 |
@@ -303,12 +303,14 @@ change:
 출처는 처음 한 번 감지해 캐시합니다. 어느 출처도 읽을 수 없으면(예: `PROCESS` 권한 없음) 증거에 "락 대기 없음"이 아니라 `unknown`으로 적습니다.
 
 ```sql
-CREATE USER 'tersewatch'@'%' IDENTIFIED BY '...' WITH MAX_USER_CONNECTIONS 2;
+CREATE USER 'tersewatch'@'%' IDENTIFIED BY '...' WITH MAX_USER_CONNECTIONS 4;
 GRANT PROCESS ON *.* TO 'tersewatch'@'%';
 GRANT SELECT ON performance_schema.* TO 'tersewatch'@'%';
 ```
 
 `@` 뒤는 DSN의 주소가 아니라 **DB 서버가 보는 접속 주소**입니다. DB가 Docker 안에 있고 포트를 `127.0.0.1`에만 열었으면 Docker 네트워크의 주소(`172.x.0.1`)로 보여 `'127.0.0.1'` 계정은 거부됩니다. 그래서 `'%'`를 쓰고, 외부 접근은 포트를 `127.0.0.1`에만 여는 것으로 막습니다. DB를 서버에 직접 설치했다면 `'127.0.0.1'`로 좁히세요.
+
+연결 한도 4는 데몬 2개와, 데몬이 켜진 동안 돌리는 `tersewatch check` 2개입니다(각 프로세스의 풀은 `max_conns`로 1~2개를 넘지 않습니다). 한도가 2인 계정으로 데몬을 켠 채 `check`를 돌리면 DB가 정상이어도 `max_user_connections` 오류로 `FAIL`이 나옵니다. 이미 만든 계정은 `ALTER USER 'tersewatch'@'%' WITH MAX_USER_CONNECTIONS 4;`로 늘리세요.
 
 애플리케이션 스키마 권한과 `REPLICATION CLIENT`는 필요 없습니다. `PROCESS`가 없으면 실행 중 쿼리·트랜잭션 지표가 비게 됩니다. MySQL·Redis·Docker의 생존 확인이 실패하면 그 이유(인증 실패, `NOPERM`, connection refused 등)를 첫 실패와 이유가 바뀔 때 Warn 로그(`mysql liveness ping failed` / `redis liveness ping failed` / `docker liveness ping failed`)로, 회복하면 Info 로그로 남깁니다. 설치 첫날 "다운" 알림이 오면 이 로그부터 보세요.
 
